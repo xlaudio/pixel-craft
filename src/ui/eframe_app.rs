@@ -46,6 +46,11 @@ pub struct UiState {
     pub text_font_size: f32,
     pub text_font_family: String,
     pub palette: Vec<Color32>,
+    pub palette_preset: usize,
+    pub recent_colors: Vec<Color32>,
+    pub color_hex_input: String,
+    pub color_rgb: [u8; 3],
+    pub color_alpha: u8,
     pub show_new_image_dialog: bool,
     pub new_image_width: usize,
     pub new_image_height: usize,
@@ -79,9 +84,13 @@ impl UiState {
                 .map(|home| format!("{home}/immagine.pdf"))
                 .unwrap_or_else(|_| "immagine.pdf".to_string()),
             color_dialog_color: Color32::WHITE,
+            palette_preset: 0,
+            color_hex_input: "FFFFFF".to_string(),
+            color_rgb: [255, 255, 255],
+            color_alpha: 255,
             ..Default::default()
         };
-        state.palette = default_palette();
+        state.palette = palette_presets()[0].1.clone();
         state
     }
 }
@@ -145,7 +154,17 @@ impl EframeApp {
             Command::NewCanvas { .. } | Command::LoadPng(_) | Command::PasteInNewWindow
         );
         let revision_before = self.document.document_revision;
+        let track_recent = matches!(
+            &command,
+            Command::SetForegroundColor(_) | Command::PickColor(_)
+        );
         let notices = self.document.execute_command(command);
+        if track_recent {
+            let color = self.document.brush_color;
+            self.ui.recent_colors.retain(|recent| *recent != color);
+            self.ui.recent_colors.insert(0, color);
+            self.ui.recent_colors.truncate(15);
+        }
         if reset_view_after && self.document.document_revision != revision_before {
             self.reset_view();
         }
@@ -203,9 +222,10 @@ impl eframe::App for EframeApp {
                 self.ui.connected_line_points.clear();
                 self.execute_command(Command::Undo);
             }
-            if !text_editing && ((i.modifiers.command && i.key_pressed(Key::Y))
-                || (i.modifiers.command && i.modifiers.shift && i.key_pressed(Key::Z))
-            ) {
+            if !text_editing
+                && ((i.modifiers.command && i.key_pressed(Key::Y))
+                    || (i.modifiers.command && i.modifiers.shift && i.key_pressed(Key::Z)))
+            {
                 self.ui.connected_line_points.clear();
                 self.execute_command(Command::Redo);
             }
@@ -222,7 +242,8 @@ impl eframe::App for EframeApp {
                     Command::PasteFromSystemClipboard
                 });
             }
-            if !text_editing && i.modifiers.ctrl
+            if !text_editing
+                && i.modifiers.ctrl
                 && i.modifiers.shift
                 && i.key_pressed(Key::V)
                 && self.clipboard.is_some()
@@ -234,7 +255,7 @@ impl eframe::App for EframeApp {
             }
             if !text_editing
                 && ((i.modifiers.command && i.modifiers.shift && i.key_pressed(Key::A))
-                || i.key_pressed(Key::Escape))
+                    || i.key_pressed(Key::Escape))
                 && self.has_selection()
             {
                 self.execute_command(Command::Deselect);
@@ -408,6 +429,17 @@ fn style_for_theme(theme: eframe::Theme) -> egui::Style {
     style
 }
 
+pub(super) fn palette_presets() -> Vec<(&'static str, Vec<Color32>)> {
+    vec![
+        ("Web", default_palette()),
+        ("Krita Default", krita_default_palette()),
+        ("GIMP Default", gimp_default_palette()),
+        ("Pastello", pastel_palette()),
+        ("Pixel 16", pixel_palette()),
+        ("Vivace", vibrant_palette()),
+    ]
+}
+
 fn default_palette() -> Vec<Color32> {
     vec![
         Color32::BLACK,
@@ -440,6 +472,153 @@ fn default_palette() -> Vec<Color32> {
         Color32::from_rgb(255, 0, 128),
         Color32::from_rgb(64, 64, 64),
         Color32::from_rgb(192, 128, 64),
+    ]
+}
+
+fn krita_default_palette() -> Vec<Color32> {
+    vec![
+        Color32::from_rgb(25, 25, 25),
+        Color32::from_rgb(64, 64, 64),
+        Color32::from_rgb(96, 96, 96),
+        Color32::from_rgb(128, 128, 128),
+        Color32::from_rgb(160, 160, 160),
+        Color32::from_rgb(192, 192, 192),
+        Color32::from_rgb(224, 224, 224),
+        Color32::from_rgb(255, 255, 255),
+        Color32::from_rgb(255, 205, 210),
+        Color32::from_rgb(239, 154, 154),
+        Color32::from_rgb(229, 115, 115),
+        Color32::from_rgb(244, 67, 54),
+        Color32::from_rgb(255, 224, 178),
+        Color32::from_rgb(255, 183, 77),
+        Color32::from_rgb(255, 152, 0),
+        Color32::from_rgb(255, 193, 7),
+        Color32::from_rgb(255, 249, 196),
+        Color32::from_rgb(255, 245, 157),
+        Color32::from_rgb(255, 238, 88),
+        Color32::from_rgb(205, 220, 57),
+        Color32::from_rgb(200, 230, 201),
+        Color32::from_rgb(129, 199, 132),
+        Color32::from_rgb(76, 175, 80),
+        Color32::from_rgb(0, 150, 136),
+        Color32::from_rgb(178, 235, 242),
+        Color32::from_rgb(79, 195, 247),
+        Color32::from_rgb(33, 150, 243),
+        Color32::from_rgb(63, 81, 181),
+        Color32::from_rgb(209, 196, 233),
+        Color32::from_rgb(156, 39, 176),
+    ]
+}
+
+fn gimp_default_palette() -> Vec<Color32> {
+    vec![
+        Color32::from_rgb(0, 0, 0),
+        Color32::from_rgb(64, 64, 64),
+        Color32::from_rgb(128, 128, 128),
+        Color32::from_rgb(192, 192, 192),
+        Color32::from_rgb(255, 255, 255),
+        Color32::from_rgb(128, 0, 0),
+        Color32::from_rgb(255, 0, 0),
+        Color32::from_rgb(255, 128, 128),
+        Color32::from_rgb(128, 64, 0),
+        Color32::from_rgb(255, 128, 0),
+        Color32::from_rgb(255, 192, 128),
+        Color32::from_rgb(128, 128, 0),
+        Color32::from_rgb(255, 255, 0),
+        Color32::from_rgb(255, 255, 128),
+        Color32::from_rgb(0, 128, 0),
+        Color32::from_rgb(0, 255, 0),
+        Color32::from_rgb(128, 255, 128),
+        Color32::from_rgb(0, 128, 128),
+        Color32::from_rgb(0, 255, 255),
+        Color32::from_rgb(128, 255, 255),
+        Color32::from_rgb(0, 0, 128),
+        Color32::from_rgb(0, 0, 255),
+        Color32::from_rgb(128, 128, 255),
+        Color32::from_rgb(128, 0, 128),
+        Color32::from_rgb(255, 0, 255),
+        Color32::from_rgb(255, 128, 255),
+        Color32::from_rgb(64, 0, 128),
+        Color32::from_rgb(128, 64, 255),
+        Color32::from_rgb(128, 128, 64),
+        Color32::from_rgb(192, 192, 128),
+    ]
+}
+
+fn pastel_palette() -> Vec<Color32> {
+    vec![
+        Color32::from_rgb(70, 70, 70),
+        Color32::from_rgb(112, 112, 112),
+        Color32::from_rgb(158, 158, 158),
+        Color32::from_rgb(204, 204, 204),
+        Color32::from_rgb(238, 238, 238),
+        Color32::from_rgb(255, 255, 255),
+        Color32::from_rgb(255, 205, 210),
+        Color32::from_rgb(255, 183, 178),
+        Color32::from_rgb(244, 143, 177),
+        Color32::from_rgb(206, 147, 216),
+        Color32::from_rgb(179, 157, 219),
+        Color32::from_rgb(159, 168, 218),
+        Color32::from_rgb(144, 202, 249),
+        Color32::from_rgb(129, 212, 250),
+        Color32::from_rgb(128, 203, 196),
+        Color32::from_rgb(165, 214, 167),
+        Color32::from_rgb(197, 225, 165),
+        Color32::from_rgb(230, 238, 156),
+        Color32::from_rgb(255, 249, 196),
+        Color32::from_rgb(255, 224, 130),
+        Color32::from_rgb(255, 204, 128),
+        Color32::from_rgb(255, 183, 77),
+        Color32::from_rgb(255, 171, 145),
+        Color32::from_rgb(188, 170, 164),
+        Color32::from_rgb(215, 204, 200),
+        Color32::from_rgb(255, 245, 238),
+        Color32::from_rgb(227, 242, 253),
+        Color32::from_rgb(232, 234, 246),
+        Color32::from_rgb(243, 229, 245),
+        Color32::from_rgb(252, 228, 236),
+    ]
+}
+
+fn pixel_palette() -> Vec<Color32> {
+    vec![
+        Color32::from_rgb(26, 28, 44),
+        Color32::from_rgb(93, 39, 93),
+        Color32::from_rgb(177, 62, 83),
+        Color32::from_rgb(239, 125, 87),
+        Color32::from_rgb(255, 205, 117),
+        Color32::from_rgb(255, 240, 165),
+        Color32::from_rgb(0, 153, 91),
+        Color32::from_rgb(22, 143, 178),
+        Color32::from_rgb(57, 118, 200),
+        Color32::from_rgb(63, 63, 116),
+        Color32::from_rgb(155, 173, 183),
+        Color32::from_rgb(255, 255, 255),
+        Color32::from_rgb(0, 0, 0),
+        Color32::from_rgb(76, 76, 76),
+        Color32::from_rgb(143, 143, 143),
+        Color32::from_rgb(209, 209, 209),
+    ]
+}
+
+fn vibrant_palette() -> Vec<Color32> {
+    vec![
+        Color32::from_rgb(255, 59, 48),
+        Color32::from_rgb(255, 149, 0),
+        Color32::from_rgb(255, 204, 0),
+        Color32::from_rgb(52, 199, 89),
+        Color32::from_rgb(48, 209, 88),
+        Color32::from_rgb(0, 199, 190),
+        Color32::from_rgb(0, 122, 255),
+        Color32::from_rgb(88, 86, 214),
+        Color32::from_rgb(175, 82, 222),
+        Color32::from_rgb(255, 45, 85),
+        Color32::from_rgb(255, 255, 255),
+        Color32::from_rgb(0, 0, 0),
+        Color32::from_rgb(255, 220, 220),
+        Color32::from_rgb(220, 255, 220),
+        Color32::from_rgb(220, 240, 255),
+        Color32::from_rgb(235, 220, 255),
     ]
 }
 

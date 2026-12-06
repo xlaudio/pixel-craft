@@ -19,7 +19,7 @@
 use eframe::egui;
 use egui::{Color32, Sense, Stroke, Vec2};
 
-use super::eframe_app::{ColorDialogTarget, EframeApp};
+use super::eframe_app::{palette_presets, ColorDialogTarget, EframeApp};
 use crate::app::Command;
 use crate::model::Tool;
 
@@ -391,15 +391,44 @@ pub fn show_palette_panel(app: &mut EframeApp, ctx: &egui::Context) {
                 if background_response.double_clicked_by(egui::PointerButton::Primary) {
                     app.ui.color_dialog_target = Some(ColorDialogTarget::Background);
                     app.ui.color_dialog_color = app.background_color;
+                    let [r, g, b, a] = app.background_color.to_srgba_unmultiplied();
+                    app.ui.color_rgb = [r, g, b];
+                    app.ui.color_alpha = a;
+                    app.ui.color_hex_input = format!("{r:02X}{g:02X}{b:02X}{a:02X}");
                 }
                 if foreground_response.double_clicked_by(egui::PointerButton::Primary) {
                     app.ui.color_dialog_target = Some(ColorDialogTarget::Foreground);
                     app.ui.color_dialog_color = app.brush_color;
+                    let [r, g, b, a] = app.brush_color.to_srgba_unmultiplied();
+                    app.ui.color_rgb = [r, g, b];
+                    app.ui.color_alpha = a;
+                    app.ui.color_hex_input = format!("{r:02X}{g:02X}{b:02X}{a:02X}");
                 }
                 background_response.on_hover_text("Sfondo · doppio clic per scegliere un colore");
                 foreground_response
                     .on_hover_text("Primo piano · doppio clic per scegliere un colore");
                 ui.add_space(8.0);
+
+                ui.vertical(|ui| {
+                    let presets = palette_presets();
+                    let selected = presets
+                        .get(app.ui.palette_preset)
+                        .map(|preset| preset.0)
+                        .unwrap_or("Base");
+                    egui::ComboBox::from_id_source("palette_preset")
+                        .selected_text(selected)
+                        .show_ui(ui, |ui| {
+                            for (index, (name, palette)) in presets.iter().enumerate() {
+                                if ui
+                                    .selectable_label(app.ui.palette_preset == index, *name)
+                                    .clicked()
+                                {
+                                    app.ui.palette_preset = index;
+                                    app.ui.palette = palette.clone();
+                                }
+                            }
+                        });
+                });
 
                 let swatch_size = 20.0;
                 let columns = 15;
@@ -451,6 +480,35 @@ pub fn show_palette_panel(app: &mut EframeApp, ctx: &egui::Context) {
                     }
                     response.on_hover_text("Sinistro: primo piano · Destro: sfondo");
                 }
+                ui.separator();
+                ui.vertical(|ui| {
+                    ui.label("Recenti");
+                    ui.horizontal(|ui| {
+                        let recent_colors = app
+                            .ui
+                            .recent_colors
+                            .iter()
+                            .take(15)
+                            .copied()
+                            .collect::<Vec<_>>();
+                        for color in recent_colors {
+                            let (rect, response) =
+                                ui.allocate_exact_size(Vec2::splat(20.0), Sense::click());
+                            ui.painter().rect_filled(rect, 0.0, color);
+                            ui.painter().rect_stroke(
+                                rect,
+                                0.0,
+                                Stroke::new(1.0_f32, Color32::from_gray(180)),
+                            );
+                            if response.clicked_by(egui::PointerButton::Primary) {
+                                app.execute_command(Command::SetForegroundColor(color.into()));
+                            } else if response.clicked_by(egui::PointerButton::Secondary) {
+                                app.execute_command(Command::SetBackgroundColor(color.into()));
+                            }
+                            response.on_hover_text("Sinistro: primo piano · Destro: sfondo");
+                        }
+                    });
+                });
             });
 
             if let Some(y) = zoom_indicator_y {
@@ -485,36 +543,60 @@ pub fn show_layers_panel(app: &mut EframeApp, ctx: &egui::Context) {
     update_layer_thumbnails(app, ctx);
     egui::SidePanel::right("layers_panel")
         .resizable(true)
-        .default_width(220.0)
+        .default_width(210.0)
         .show(ctx, |ui| {
-            ui.heading("Livelli");
+            ui.horizontal(|ui| {
+                ui.heading("Livelli");
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if layer_icon_button(ui, LayerIcon::New, true)
+                        .on_hover_text("Nuovo livello")
+                        .clicked()
+                    {
+                        app.execute_command(Command::CreateLayer);
+                    }
+                    if layer_icon_button(ui, LayerIcon::Duplicate, true)
+                        .on_hover_text("Duplica livello")
+                        .clicked()
+                    {
+                        app.execute_command(Command::DuplicateActiveLayer);
+                    }
+                });
+            });
 
             ui.horizontal(|ui| {
-                if ui
-                    .button("➕ Nuovo")
-                    .on_hover_text("Crea nuovo livello")
+                if layer_icon_button(ui, LayerIcon::Delete, app.layers.len() > 1)
+                    .on_hover_text("Elimina livello")
                     .clicked()
                 {
-                    app.execute_command(Command::CreateLayer);
+                    app.execute_command(Command::DeleteLayer(app.active_layer_idx));
                 }
-
-                if ui
-                    .button("📋 Duplica")
-                    .on_hover_text("Duplica livello selezionato")
+                if layer_icon_button(ui, LayerIcon::Up, app.active_layer_idx > 0)
+                    .on_hover_text("Sposta su")
                     .clicked()
                 {
-                    app.execute_command(Command::DuplicateActiveLayer);
+                    app.execute_command(Command::MoveLayerUp(app.active_layer_idx));
+                }
+                if layer_icon_button(
+                    ui,
+                    LayerIcon::Down,
+                    app.active_layer_idx + 1 < app.layers.len(),
+                )
+                .on_hover_text("Sposta giù")
+                .clicked()
+                {
+                    app.execute_command(Command::MoveLayerDown(app.active_layer_idx));
+                }
+                if layer_icon_button(ui, LayerIcon::Merge, app.active_layer_idx > 0)
+                    .on_hover_text("Fondi con i livelli sottostanti")
+                    .clicked()
+                {
+                    app.execute_command(Command::MergeLayersDown(app.active_layer_idx));
                 }
             });
 
             ui.separator();
 
-            let mut to_delete = None;
-            let mut move_up = None;
-            let mut move_down = None;
             let mut commands = Vec::new();
-            let layers_len = app.layers.len();
-
             egui::ScrollArea::vertical().show(ui, |ui| {
                 for (idx, layer) in app.layers.iter().enumerate().rev() {
                     let is_active = app.active_layer_idx == idx;
@@ -522,52 +604,53 @@ pub fn show_layers_panel(app: &mut EframeApp, ctx: &egui::Context) {
                     let mut opacity = layer.opacity;
                     let thumbnail = app.ui.layer_thumbnail_textures.get(idx);
 
-                    let accent = Color32::from_rgb(115, 115, 115);
-                    let selected_fill = Color32::from_rgb(215, 215, 215);
-                    let selected_text = Color32::from_rgb(35, 35, 35);
+                    let dark_mode = ui.visuals().dark_mode;
+                    let accent = Color32::from_rgb(61, 174, 233);
+                    let selected_fill = if dark_mode {
+                        Color32::from_rgb(43, 74, 92)
+                    } else {
+                        Color32::from_rgb(224, 242, 251)
+                    };
+                    let selected_text = if dark_mode {
+                        Color32::from_rgb(220, 240, 250)
+                    } else {
+                        Color32::from_rgb(31, 119, 163)
+                    };
 
-                    egui::Frame::group(ui.style())
+                    egui::Frame::none()
                         .fill(if is_active {
                             selected_fill
                         } else {
                             ui.visuals().widgets.noninteractive.bg_fill
                         })
+                        .inner_margin(egui::Margin::symmetric(3.0, 2.0))
                         .stroke(if is_active {
-                            Stroke::new(2.0_f32, accent)
+                            Stroke::new(1.0_f32, accent)
                         } else {
-                            ui.visuals().widgets.noninteractive.bg_stroke
+                            Stroke::new(
+                                1.0_f32,
+                                ui.visuals().widgets.noninteractive.bg_stroke.color,
+                            )
                         })
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
-                                let (eye_rect, eye_response) =
-                                    ui.allocate_exact_size(Vec2::splat(24.0), egui::Sense::click());
+                                let eye_size = 18.0;
+                                let (eye_rect, eye_response) = ui.allocate_exact_size(
+                                    Vec2::splat(eye_size),
+                                    egui::Sense::click(),
+                                );
                                 let eye_color = if is_active {
                                     selected_text
                                 } else {
                                     ui.visuals().text_color()
                                 };
-                                let eye_stroke = Stroke::new(1.5_f32, eye_color);
-                                let eye_points = [
-                                    eye_rect.left_center(),
-                                    eye_rect.center_top(),
-                                    eye_rect.right_center(),
-                                    eye_rect.center_bottom(),
-                                    eye_rect.left_center(),
-                                ];
-                                ui.painter()
-                                    .add(egui::Shape::line(eye_points.to_vec(), eye_stroke));
-                                if visible {
-                                    ui.painter().circle_filled(
-                                        eye_rect.center(),
-                                        3.0_f32,
-                                        eye_color,
-                                    );
-                                } else {
-                                    ui.painter().line_segment(
-                                        [eye_rect.left_bottom(), eye_rect.right_top()],
-                                        eye_stroke,
-                                    );
-                                }
+                                paint_visibility_icon(
+                                    ui,
+                                    eye_rect,
+                                    eye_response.hovered(),
+                                    visible,
+                                    eye_color,
+                                );
                                 let eye_response = eye_response.on_hover_text(if visible {
                                     "Visibile — clicca per nascondere"
                                 } else {
@@ -593,7 +676,10 @@ pub fn show_layers_panel(app: &mut EframeApp, ctx: &egui::Context) {
                                 ui.painter().rect_stroke(
                                     thumbnail_rect,
                                     0.0,
-                                    Stroke::new(1.0_f32, ui.visuals().widgets.noninteractive.bg_stroke.color),
+                                    Stroke::new(
+                                        1.0_f32,
+                                        ui.visuals().widgets.noninteractive.bg_stroke.color,
+                                    ),
                                 );
                                 if let Some(texture) = thumbnail {
                                     ui.painter().image(
@@ -616,95 +702,52 @@ pub fn show_layers_panel(app: &mut EframeApp, ctx: &egui::Context) {
                                 }
                                 thumbnail_response.on_hover_text("Anteprima livello");
 
-                                let (lock_rect, lock_response) =
-                                    ui.allocate_exact_size(Vec2::new(20.0, 24.0), Sense::hover());
-                                paint_reserved_lock(ui, lock_rect);
-                                lock_response.on_hover_text("Blocco livello (in futuro)");
-
                                 let name_color = if is_active {
                                     selected_text
                                 } else {
                                     ui.visuals().text_color()
                                 };
-                                let name_button = egui::Button::new(
-                                    egui::RichText::new(&layer.name).strong().color(name_color),
-                                )
-                                .fill(if is_active {
-                                    selected_fill
-                                } else {
-                                    ui.visuals().widgets.inactive.bg_fill
-                                })
-                                .stroke(if is_active {
-                                    Stroke::new(1.0_f32, accent)
-                                } else {
-                                    ui.visuals().widgets.inactive.bg_stroke
-                                });
-                                if ui
-                                    .add_sized([ui.available_width(), 48.0], name_button)
-                                    .clicked()
-                                {
-                                    commands.push(Command::SetActiveLayer(idx));
-                                }
-
-                            });
-
-                            ui.horizontal(|ui| {
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        if layers_len > 1
-                                            && ui
-                                                .small_button("🗑")
-                                                .on_hover_text("Elimina livello")
-                                                .clicked()
-                                        {
-                                            to_delete = Some(idx);
-                                        }
-                                        if idx > 0
-                                            && ui
-                                                .small_button("⬇")
-                                                .on_hover_text("Sposta giù")
-                                                .clicked()
-                                        {
-                                            move_down = Some(idx);
-                                        }
-                                        if idx > 0
-                                            && ui
-                                                .small_button("⇩")
-                                                .on_hover_text(
-                                                    "Fondi questo livello e tutti quelli sottostanti",
-                                                )
-                                                .clicked()
-                                        {
-                                            commands.push(Command::MergeLayersDown(idx));
-                                        }
-                                        if idx + 1 < layers_len
-                                            && ui
-                                                .small_button("⬆")
-                                                .on_hover_text("Sposta su")
-                                                .clicked()
-                                        {
-                                            move_up = Some(idx);
-                                        }
-                                    },
-                                );
-                            });
-
-                            ui.horizontal(|ui| {
-                                ui.label(egui::RichText::new("Opacità:").small());
-                                if ui
-                                    .add(
-                                        egui::Slider::new(&mut opacity, 0.0..=1.0)
-                                            .show_value(false),
+                                ui.vertical(|ui| {
+                                    ui.spacing_mut().item_spacing.y = 1.0;
+                                    let name_button = egui::Button::new(
+                                        egui::RichText::new(&layer.name)
+                                            .strong()
+                                            .small()
+                                            .color(name_color),
                                     )
-                                    .changed()
-                                {
-                                    commands.push(Command::SetLayerOpacity {
-                                        index: idx,
-                                        opacity,
+                                    .fill(if is_active {
+                                        selected_fill
+                                    } else {
+                                        ui.visuals().widgets.inactive.bg_fill
+                                    })
+                                    .rounding(0.0)
+                                    .stroke(Stroke::NONE);
+                                    if ui
+                                        .add_sized([ui.available_width(), 20.0], name_button)
+                                        .clicked()
+                                    {
+                                        commands.push(Command::SetActiveLayer(idx));
+                                    }
+
+                                    ui.horizontal(|ui| {
+                                        if ui
+                                            .add(
+                                                egui::Slider::new(&mut opacity, 0.0..=1.0)
+                                                    .show_value(false),
+                                            )
+                                            .changed()
+                                        {
+                                            commands.push(Command::SetLayerOpacity {
+                                                index: idx,
+                                                opacity,
+                                            });
+                                        }
+                                        ui.label(
+                                            egui::RichText::new(format!("{:.0}%", opacity * 100.0))
+                                                .small(),
+                                        );
                                     });
-                                }
-                                ui.label(format!("{:.0}%", opacity * 100.0));
+                                });
                             });
                         });
                     ui.add_space(2.0);
@@ -714,19 +757,167 @@ pub fn show_layers_panel(app: &mut EframeApp, ctx: &egui::Context) {
             for command in commands {
                 app.execute_command(command);
             }
-            if let Some(idx) = to_delete {
-                app.execute_command(Command::DeleteLayer(idx));
-            }
-            if let Some(idx) = move_up {
-                app.execute_command(Command::MoveLayerUp(idx));
-            }
-            if let Some(idx) = move_down {
-                app.execute_command(Command::MoveLayerDown(idx));
-            }
         });
 }
 
-const LAYER_THUMBNAIL_SIZE: f32 = 48.0;
+const LAYER_THUMBNAIL_SIZE: f32 = 30.0;
+
+#[derive(Clone, Copy)]
+enum LayerIcon {
+    New,
+    Duplicate,
+    Delete,
+    Up,
+    Down,
+    Merge,
+}
+
+fn layer_icon_button(ui: &mut egui::Ui, icon: LayerIcon, enabled: bool) -> egui::Response {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(24.0), egui::Sense::click());
+    let sense = if enabled {
+        egui::Sense::click()
+    } else {
+        egui::Sense::hover()
+    };
+    let response = ui.interact(rect, ui.id().with(("layer_icon", icon as u8)), sense);
+    let visuals = ui.style().interact(&response);
+    let fill = if enabled {
+        visuals.bg_fill
+    } else {
+        ui.visuals().widgets.inactive.bg_fill
+    };
+    let fg = if enabled {
+        visuals.fg_stroke.color
+    } else {
+        ui.visuals().weak_text_color()
+    };
+
+    ui.painter().rect_filled(rect, 2.0, fill);
+    ui.painter()
+        .rect_stroke(rect, 2.0, Stroke::new(1.0_f32, visuals.bg_stroke.color));
+
+    let center = rect.center();
+    match icon {
+        LayerIcon::New => {
+            ui.painter().line_segment(
+                [
+                    egui::pos2(center.x - 5.0, center.y),
+                    egui::pos2(center.x + 5.0, center.y),
+                ],
+                Stroke::new(1.5_f32, fg),
+            );
+            ui.painter().line_segment(
+                [
+                    egui::pos2(center.x, center.y - 5.0),
+                    egui::pos2(center.x, center.y + 5.0),
+                ],
+                Stroke::new(1.5_f32, fg),
+            );
+        }
+        LayerIcon::Duplicate => {
+            let back =
+                egui::Rect::from_min_size(rect.min + Vec2::new(6.0, 4.0), Vec2::new(10.0, 10.0));
+            let front =
+                egui::Rect::from_min_size(rect.min + Vec2::new(4.0, 6.0), Vec2::new(10.0, 10.0));
+            ui.painter()
+                .rect_stroke(back, 1.0, Stroke::new(1.0_f32, fg));
+            ui.painter().rect_filled(front, 1.0, fill);
+            ui.painter()
+                .rect_stroke(front, 1.0, Stroke::new(1.0_f32, fg));
+        }
+        LayerIcon::Delete => {
+            let can =
+                egui::Rect::from_min_size(rect.min + Vec2::new(7.0, 8.0), Vec2::new(10.0, 11.0));
+            ui.painter().rect_stroke(can, 1.0, Stroke::new(1.0_f32, fg));
+            ui.painter().line_segment(
+                [
+                    egui::pos2(rect.left() + 5.0, rect.top() + 7.0),
+                    egui::pos2(rect.right() - 5.0, rect.top() + 7.0),
+                ],
+                Stroke::new(1.0_f32, fg),
+            );
+            ui.painter().line_segment(
+                [
+                    egui::pos2(rect.left() + 9.0, rect.top() + 5.0),
+                    egui::pos2(rect.right() - 9.0, rect.top() + 5.0),
+                ],
+                Stroke::new(1.0_f32, fg),
+            );
+        }
+        LayerIcon::Up | LayerIcon::Down => {
+            let up = matches!(icon, LayerIcon::Up);
+            let points = if up {
+                vec![
+                    egui::pos2(center.x - 5.0, center.y + 1.0),
+                    egui::pos2(center.x, center.y - 5.0),
+                    egui::pos2(center.x + 5.0, center.y + 1.0),
+                ]
+            } else {
+                vec![
+                    egui::pos2(center.x - 5.0, center.y - 1.0),
+                    egui::pos2(center.x, center.y + 5.0),
+                    egui::pos2(center.x + 5.0, center.y - 1.0),
+                ]
+            };
+            ui.painter()
+                .add(egui::Shape::convex_polygon(points, fg, egui::Stroke::NONE));
+        }
+        LayerIcon::Merge => {
+            for dy in [-3.0, 0.0, 3.0] {
+                let y = center.y + dy;
+                ui.painter().rect_stroke(
+                    egui::Rect::from_center_size(egui::pos2(center.x, y), Vec2::new(12.0, 4.0)),
+                    1.0,
+                    Stroke::new(1.0_f32, fg),
+                );
+            }
+        }
+    }
+
+    response
+}
+
+fn paint_visibility_icon(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    hovered: bool,
+    visible: bool,
+    color: Color32,
+) {
+    let fill = if hovered {
+        ui.visuals().widgets.hovered.bg_fill
+    } else {
+        ui.visuals().extreme_bg_color
+    };
+    ui.painter().rect_filled(rect, 3.0, fill);
+    ui.painter().rect_stroke(
+        rect,
+        3.0,
+        Stroke::new(1.0_f32, ui.visuals().widgets.inactive.bg_stroke.color),
+    );
+
+    let stroke = Stroke::new(1.2_f32, color);
+    let left = egui::pos2(rect.left() + 3.0, rect.center().y);
+    let right = egui::pos2(rect.right() - 3.0, rect.center().y);
+    let top = egui::pos2(rect.center().x, rect.top() + 4.0);
+    let bottom = egui::pos2(rect.center().x, rect.bottom() - 4.0);
+    ui.painter().add(egui::Shape::closed_line(
+        vec![left, top, right, bottom],
+        stroke,
+    ));
+
+    if visible {
+        ui.painter().circle_filled(rect.center(), 2.0, color);
+    } else {
+        ui.painter().line_segment(
+            [
+                egui::pos2(rect.left() + 4.0, rect.bottom() - 4.0),
+                egui::pos2(rect.right() - 4.0, rect.top() + 4.0),
+            ],
+            Stroke::new(1.2_f32, color),
+        );
+    }
+}
 
 fn update_layer_thumbnails(app: &mut EframeApp, ctx: &egui::Context) {
     let revision = app.document_revision;
@@ -801,23 +992,6 @@ fn layer_thumbnail(layer: &crate::model::Layer, width: usize, height: usize) -> 
     image
 }
 
-fn paint_reserved_lock(ui: &egui::Ui, rect: egui::Rect) {
-    let color = ui.visuals().weak_text_color();
-    let stroke = Stroke::new(1.2_f32, color);
-    let body = egui::Rect::from_min_size(
-        egui::pos2(rect.center().x - 5.0, rect.center().y),
-        Vec2::new(10.0, 8.0),
-    );
-    ui.painter().rect_stroke(body, 1.0, stroke);
-    let arch = [
-        egui::pos2(body.left() + 2.0, body.top()),
-        egui::pos2(body.left() + 2.0, body.top() - 3.0),
-        egui::pos2(body.right() - 2.0, body.top() - 3.0),
-        egui::pos2(body.right() - 2.0, body.top()),
-    ];
-    ui.painter().add(egui::Shape::line(arch.to_vec(), stroke));
-}
-
 #[cfg(test)]
 mod tests {
     use super::layer_thumbnail;
@@ -834,9 +1008,9 @@ mod tests {
 
         let thumbnail = layer_thumbnail(&layer, 4, 2);
 
-        assert_eq!(thumbnail.size, [48, 48]);
-        assert_eq!(thumbnail[(24, 24)], Color32::from_rgb(224, 181, 184));
-        assert_ne!(thumbnail[(24, 0)], thumbnail[(24, 24)]);
+        assert_eq!(thumbnail.size, [30, 30]);
+        assert_eq!(thumbnail[(15, 15)], Color32::from_rgb(224, 181, 184));
+        assert_ne!(thumbnail[(15, 0)], thumbnail[(15, 15)]);
     }
 
     #[test]
@@ -845,7 +1019,7 @@ mod tests {
 
         let thumbnail = layer_thumbnail(&layer, 0, 0);
 
-        assert_eq!(thumbnail.size, [48, 48]);
+        assert_eq!(thumbnail.size, [30, 30]);
         assert_ne!(thumbnail[(0, 0)], thumbnail[(8, 0)]);
     }
 }

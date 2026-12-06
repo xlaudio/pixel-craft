@@ -295,6 +295,9 @@ pub fn show_color_dialog(app: &mut EframeApp, ctx: &egui::Context) {
         .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
         .open(&mut open)
         .show(ctx, |ui| {
+            let mut hex_changed = false;
+            let mut rgb_changed = false;
+
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.label("Colori base");
@@ -330,8 +333,100 @@ pub fn show_color_dialog(app: &mut EframeApp, ctx: &egui::Context) {
                         &mut app.ui.color_dialog_color,
                         egui::color_picker::Alpha::OnlyBlend,
                     );
+
+                    ui.separator();
+                    egui::Grid::new("color_rgba_fields")
+                        .num_columns(2)
+                        .spacing([8.0, 4.0])
+                        .show(ui, |ui| {
+                            ui.label("HEX");
+                            let hex_response = ui.add_sized(
+                                [95.0, 22.0],
+                                egui::TextEdit::singleline(&mut app.ui.color_hex_input),
+                            );
+                            if hex_response.changed() {
+                                let hex = app.ui.color_hex_input.trim_start_matches('#').trim();
+                                if hex.len() == 6 || hex.len() == 8 {
+                                    if let Ok(value) = u32::from_str_radix(hex, 16) {
+                                        let (r, g, b, a) = if hex.len() == 6 {
+                                            (
+                                                (value >> 16) as u8,
+                                                (value >> 8) as u8,
+                                                value as u8,
+                                                255,
+                                            )
+                                        } else {
+                                            (
+                                                (value >> 24) as u8,
+                                                ((value >> 16) & 0xFF) as u8,
+                                                ((value >> 8) & 0xFF) as u8,
+                                                value as u8,
+                                            )
+                                        };
+                                        app.ui.color_dialog_color =
+                                            Color32::from_rgba_unmultiplied(r, g, b, a);
+                                        app.ui.color_rgb = [r, g, b];
+                                        app.ui.color_alpha = a;
+                                        hex_changed = true;
+                                    }
+                                }
+                            }
+                            ui.end_row();
+
+                            ui.label("R");
+                            rgb_changed |= ui
+                                .add(
+                                    egui::DragValue::new(&mut app.ui.color_rgb[0])
+                                        .clamp_range(0..=255),
+                                )
+                                .changed();
+                            ui.end_row();
+                            ui.label("G");
+                            rgb_changed |= ui
+                                .add(
+                                    egui::DragValue::new(&mut app.ui.color_rgb[1])
+                                        .clamp_range(0..=255),
+                                )
+                                .changed();
+                            ui.end_row();
+                            ui.label("B");
+                            rgb_changed |= ui
+                                .add(
+                                    egui::DragValue::new(&mut app.ui.color_rgb[2])
+                                        .clamp_range(0..=255),
+                                )
+                                .changed();
+                            ui.end_row();
+                            ui.label("A");
+                            let alpha_changed = ui
+                                .add(
+                                    egui::DragValue::new(&mut app.ui.color_alpha)
+                                        .clamp_range(0..=255),
+                                )
+                                .changed();
+                            rgb_changed |= alpha_changed;
+                            ui.end_row();
+                        });
+                    if rgb_changed {
+                        app.ui.color_dialog_color = Color32::from_rgba_unmultiplied(
+                            app.ui.color_rgb[0],
+                            app.ui.color_rgb[1],
+                            app.ui.color_rgb[2],
+                            app.ui.color_alpha,
+                        );
+                    }
                 });
             });
+
+            if !hex_changed && !rgb_changed {
+                let [r, g, b, a] = app.ui.color_dialog_color.to_srgba_unmultiplied();
+                app.ui.color_rgb = [r, g, b];
+                app.ui.color_alpha = a;
+                app.ui.color_hex_input = format!("{r:02X}{g:02X}{b:02X}{a:02X}");
+            } else if rgb_changed {
+                let [r, g, b, a] = app.ui.color_dialog_color.to_srgba_unmultiplied();
+                app.ui.color_hex_input = format!("{r:02X}{g:02X}{b:02X}{a:02X}");
+            }
 
             ui.separator();
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
