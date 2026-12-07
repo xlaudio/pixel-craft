@@ -10,7 +10,7 @@ mod file_io;
 mod history;
 mod tools;
 
-pub use commands::{Command, CommandEngine};
+pub use commands::{ColorAdjustment, Command, CommandEngine};
 pub use export::{ExportFormat, ExportManager, ExportOptions, RenderedImage};
 
 use egui::Color32;

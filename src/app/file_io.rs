@@ -264,6 +264,14 @@ fn openraster_merged_pixels(width: usize, height: usize, layers: &[Layer]) -> Ve
     merged
 }
 
+fn loaded_image_layer_name(path: &str) -> String {
+    std::path::Path::new(path)
+        .file_name()
+        .and_then(std::ffi::OsStr::to_str)
+        .map(|file_name| format!("Immagine ({file_name})"))
+        .unwrap_or_else(|| "Immagine".to_owned())
+}
+
 fn escape_xml_attribute(value: &str) -> String {
     value
         .replace('&', "&amp;")
@@ -513,7 +521,7 @@ impl PaintApp {
                 let mut bg_layer = Layer::new("Sfondo", w, h);
                 bg_layer.pixels.fill(Color32::WHITE);
 
-                let mut img_layer = Layer::new(&format!("Immagine ({})", path), w, h);
+                let mut img_layer = Layer::new(&loaded_image_layer_name(path), w, h);
                 for (i, pixel) in rgba.pixels().enumerate() {
                     if i < img_layer.pixels.len() {
                         img_layer.pixels[i] =
@@ -637,6 +645,19 @@ mod tests {
     #[test]
     fn pdf_export_rejects_mismatched_pixel_data() {
         assert!(encode_pdf(2, 2, vec![0; 4]).is_err());
+    }
+
+    #[test]
+    fn loaded_png_layer_name_uses_filename_without_parent_path() {
+        let path = std::path::Path::new("cartella privata")
+            .join("immagine.png")
+            .to_string_lossy()
+            .into_owned();
+
+        assert_eq!(
+            super::loaded_image_layer_name(&path),
+            "Immagine (immagine.png)"
+        );
     }
 
     #[test]

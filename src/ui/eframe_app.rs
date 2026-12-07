@@ -24,6 +24,13 @@ pub enum ColorDialogTarget {
     Background,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ColorAdjustmentDialog {
+    Threshold,
+    Posterize,
+    BrightnessContrast,
+}
+
 #[derive(Default)]
 pub struct UiState {
     pub status_message: Option<(String, std::time::Instant)>,
@@ -64,6 +71,13 @@ pub struct UiState {
     pub rotation_clockwise: bool,
     pub show_print_dialog: bool,
     pub print_output_path: String,
+    pub show_about_dialog: bool,
+    pub about_system_info: Option<Vec<(String, String)>>,
+    pub color_adjustment_dialog: Option<ColorAdjustmentDialog>,
+    pub threshold_value: u8,
+    pub posterize_levels: u8,
+    pub color_brightness: i16,
+    pub color_contrast: i16,
     pub color_dialog_target: Option<ColorDialogTarget>,
     pub color_dialog_color: Color32,
 }
@@ -80,6 +94,8 @@ impl UiState {
             resize_image_width: width,
             resize_image_height: height,
             lock_resize_aspect_ratio: true,
+            threshold_value: 128,
+            posterize_levels: 4,
             print_output_path: std::env::var("HOME")
                 .map(|home| format!("{home}/immagine.pdf"))
                 .unwrap_or_else(|_| "immagine.pdf".to_string()),
@@ -129,6 +145,7 @@ impl EframeApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let document = PaintApp::new_headless();
         let mut app = Self::from_document(document);
+        super::setup_icon_fonts(&cc.egui_ctx);
         let theme = resolve_appearance(app.ui.appearance, cc.egui_ctx.system_theme());
         cc.egui_ctx.set_style_of(theme, style_for_theme(theme));
         cc.egui_ctx.set_theme(theme);
@@ -332,6 +349,7 @@ impl eframe::App for EframeApp {
                 super::menu::show_menu_image(self, ui);
                 super::menu::show_menu_colors(self, ui);
                 super::menu::show_menu_settings(self, ui);
+                super::menu::show_menu_help(self, ui);
 
                 ui.separator();
 
@@ -369,6 +387,8 @@ impl eframe::App for EframeApp {
         super::canvas::show_canvas(self, root_ui);
         super::dialogs::show_document_dialogs(self, &ctx);
         super::dialogs::show_color_dialog(self, &ctx);
+        super::dialogs::show_color_adjustment_dialog(self, &ctx);
+        super::dialogs::show_about_dialog(self, &ctx);
     }
 }
 

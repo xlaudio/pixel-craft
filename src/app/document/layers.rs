@@ -2,6 +2,7 @@
 
 use egui::Color32;
 
+use crate::app::commands::ColorAdjustment;
 use crate::model::{Layer, PaintApp};
 
 use super::{composite_pixel, valid_canvas_dimensions};
@@ -281,12 +282,89 @@ impl PaintApp {
         }
         self.mark_document_changed();
     }
+
+    pub fn apply_color_adjustment(&mut self, adjustment: ColorAdjustment) {
+        if self.active_layer_idx >= self.layers.len()
+            || matches!(
+                adjustment,
+                ColorAdjustment::BrightnessContrast {
+                    brightness: 0,
+                    contrast: 0
+                }
+            )
+        {
+            return;
+        }
+
+        self.push_undo_snapshot();
+        if let Some(layer) = self.layers.get_mut(self.active_layer_idx) {
+            for pixel in &mut layer.pixels {
+                *pixel = adjust_pixel(*pixel, adjustment);
+            }
+        }
+        self.mark_document_changed();
+    }
+}
+
+fn adjust_pixel(pixel: Color32, adjustment: ColorAdjustment) -> Color32 {
+    let [red, green, blue, alpha] = pixel.to_srgba_unmultiplied();
+    if alpha == 0 {
+        return pixel;
+    }
+
+    let adjusted = match adjustment {
+        ColorAdjustment::Grayscale => {
+            let gray = luminance(red, green, blue);
+            [gray, gray, gray]
+        }
+        ColorAdjustment::Threshold { value } => {
+            let gray = luminance(red, green, blue);
+            let level = if gray >= value { 255 } else { 0 };
+            [level, level, level]
+        }
+        ColorAdjustment::Posterize { levels } => [
+            posterize_channel(red, levels),
+            posterize_channel(green, levels),
+            posterize_channel(blue, levels),
+        ],
+        ColorAdjustment::BrightnessContrast {
+            brightness,
+            contrast,
+        } => {
+            let brightness = brightness.clamp(-100, 100) as f32 * 2.55;
+            let contrast = contrast.clamp(-100, 100) as f32;
+            let factor = 259.0 * (contrast + 255.0) / (255.0 * (259.0 - contrast));
+            [
+                adjust_channel(red, brightness, factor),
+                adjust_channel(green, brightness, factor),
+                adjust_channel(blue, brightness, factor),
+            ]
+        }
+    };
+
+    Color32::from_rgba_unmultiplied(adjusted[0], adjusted[1], adjusted[2], alpha)
+}
+
+fn luminance(red: u8, green: u8, blue: u8) -> u8 {
+    (0.2126 * red as f32 + 0.7152 * green as f32 + 0.0722 * blue as f32).round() as u8
+}
+
+fn posterize_channel(channel: u8, levels: u8) -> u8 {
+    let intervals = levels.clamp(2, 16) - 1;
+    let quantized = (channel as f32 * intervals as f32 / 255.0).round();
+    (quantized * 255.0 / intervals as f32).round() as u8
+}
+
+fn adjust_channel(channel: u8, brightness: f32, contrast_factor: f32) -> u8 {
+    ((channel as f32 - 128.0) * contrast_factor + 128.0 + brightness)
+        .round()
+        .clamp(0.0, 255.0) as u8
 }
 
 #[cfg(test)]
 mod tests {
     use crate::{
-        app::{Command, CommandEngine},
+        app::{ColorAdjustment, Command, CommandEngine},
         model::PaintApp,
     };
     use egui::{Color32, Pos2, Rect};
@@ -326,6 +404,65 @@ mod tests {
             ]
         );
         assert_eq!(app.layers[0].pixels, vec![Color32::WHITE; 4]);
+    }
+
+    #[test]
+    fn grayscale_uses_luminance_and_preserves_alpha_on_active_layer() {
+        let mut app = PaintApp::new_headless();
+        let red = Color32::from_rgba_unmultiplied(255, 0, 0, 128);
+        app.layers[0].pixels = vec![Color32::WHITE];
+        app.layers[1].pixels = vec![red, Color32::TRANSPARENT];
+
+        app.apply_color_adjustment(ColorAdjustment::Grayscale);
+
+        assert_eq!(app.layers[0].pixels, vec![Color32::WHITE]);
+        let [red, green, blue, alpha] = app.layers[1].pixels[0].to_srgba_unmultiplied();
+        assert_eq!([red, green, blue], [54, 54, 54]);
+        assert_eq!(alpha, 128);
+        assert_eq!(app.layers[1].pixels[1], Color32::TRANSPARENT);
+    }
+
+    #[test]
+    fn threshold_and_posterize_adjust_active_pixels() {
+        let mut app = PaintApp::new_headless();
+        app.layers[1].pixels = vec![
+            Color32::from_rgb(255, 0, 0),
+            Color32::from_rgb(0, 255, 0),
+            Color32::from_rgb(64, 128, 200),
+        ];
+
+        app.apply_color_adjustment(ColorAdjustment::Threshold { value: 130 });
+        assert_eq!(
+            app.layers[1].pixels,
+            vec![Color32::BLACK, Color32::WHITE, Color32::BLACK]
+        );
+
+        app.layers[1].pixels[2] = Color32::from_rgb(64, 128, 200);
+        app.apply_color_adjustment(ColorAdjustment::Posterize { levels: 4 });
+        assert_eq!(app.layers[1].pixels[2], Color32::from_rgb(85, 170, 170));
+    }
+
+    #[test]
+    fn brightness_contrast_preserves_alpha_and_zero_adjustment_is_a_no_op() {
+        let mut app = PaintApp::new_headless();
+        let original = Color32::from_rgba_unmultiplied(100, 120, 140, 128);
+        app.layers[1].pixels = vec![original];
+        let revision = app.document_revision;
+
+        app.apply_color_adjustment(ColorAdjustment::BrightnessContrast {
+            brightness: 0,
+            contrast: 0,
+        });
+        assert_eq!(app.layers[1].pixels, vec![original]);
+        assert_eq!(app.document_revision, revision);
+
+        app.apply_color_adjustment(ColorAdjustment::BrightnessContrast {
+            brightness: 20,
+            contrast: 0,
+        });
+        let [red, green, blue, alpha] = app.layers[1].pixels[0].to_srgba_unmultiplied();
+        assert_eq!([red, green, blue], [151, 171, 189]);
+        assert_eq!(alpha, 128);
     }
 
     #[test]

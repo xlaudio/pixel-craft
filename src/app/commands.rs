@@ -33,6 +33,14 @@ pub struct RgbaColor {
     pub alpha: u8,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ColorAdjustment {
+    Grayscale,
+    Threshold { value: u8 },
+    Posterize { levels: u8 },
+    BrightnessContrast { brightness: i16, contrast: i16 },
+}
+
 impl From<Pos2> for CanvasPoint {
     fn from(point: Pos2) -> Self {
         Self {
@@ -113,6 +121,7 @@ pub enum Command {
         clockwise: bool,
     },
     InvertColors,
+    ApplyColorAdjustment(ColorAdjustment),
     ClearActiveLayer,
     CreateLayer,
     DuplicateActiveLayer,
@@ -218,6 +227,7 @@ impl CommandEngine {
                 clockwise,
             } => app.rotate_image(angle_degrees, clockwise, &mut notices),
             Command::InvertColors => app.invert_colors(),
+            Command::ApplyColorAdjustment(adjustment) => app.apply_color_adjustment(adjustment),
             Command::ClearActiveLayer => {
                 if app.active_layer_idx < app.layers.len() {
                     app.push_undo_snapshot();
@@ -360,7 +370,7 @@ impl CommandEngine {
 
 #[cfg(test)]
 mod tests {
-    use super::{Command, CommandEngine};
+    use super::{ColorAdjustment, Command, CommandEngine};
     use crate::model::{PaintApp, Tool};
     use egui::Color32;
 
@@ -410,6 +420,23 @@ mod tests {
 
         assert!(drawn_revision > 0);
         assert!(app.document_revision > drawn_revision);
+    }
+
+    #[test]
+    fn color_adjustment_command_is_undoable_on_the_active_layer() {
+        let mut app = PaintApp::new_headless();
+        let original = Color32::from_rgb(255, 0, 0);
+        app.layers[1].pixels = vec![original];
+
+        CommandEngine.execute(
+            &mut app,
+            Command::ApplyColorAdjustment(ColorAdjustment::Grayscale),
+        );
+        assert_eq!(app.layers[1].pixels, vec![Color32::from_rgb(54, 54, 54)]);
+        assert_eq!(app.layers[0].pixels[0], Color32::WHITE);
+
+        CommandEngine.execute(&mut app, Command::Undo);
+        assert_eq!(app.layers[1].pixels, vec![original]);
     }
 
     #[test]

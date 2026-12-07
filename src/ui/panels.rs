@@ -20,6 +20,7 @@ use eframe::egui;
 use egui::{Color32, Sense, Stroke, Vec2};
 
 use super::eframe_app::{ColorDialogTarget, EframeApp, palette_presets};
+use super::phosphor::regular as icon;
 use crate::app::Command;
 use crate::model::Tool;
 
@@ -235,121 +236,29 @@ fn tool_button(
 }
 
 fn paint_tool_icon(painter: &egui::Painter, rect: egui::Rect, tool: Tool, color: Color32) {
-    let stroke = Stroke::new(1.8_f32, color);
-    let center = rect.center();
-    match tool {
-        Tool::Select => {
-            painter.rect_stroke(rect, 0.0, stroke, egui::StrokeKind::Inside);
-        }
-        Tool::EllipseSelect => {
-            let points = (0..24)
-                .map(|step| {
-                    let angle = step as f32 * (std::f32::consts::TAU / 24.0);
-                    egui::pos2(
-                        center.x + angle.cos() * rect.width() / 2.0,
-                        center.y + angle.sin() * rect.height() / 2.0,
-                    )
-                })
-                .collect();
-            painter.add(egui::Shape::closed_line(points, stroke));
-        }
-        Tool::LassoSelect => {
-            let points = [
-                rect.left_bottom(),
-                rect.left_top() + Vec2::new(2.0, 1.0),
-                rect.right_top() - Vec2::new(2.0, 0.0),
-                rect.right_center() + Vec2::new(-1.0, 2.0),
-                rect.center_bottom() + Vec2::new(1.0, -2.0),
-            ];
-            painter.add(egui::Shape::closed_line(points.to_vec(), stroke));
-        }
-        Tool::Move => {
-            painter.line_segment([rect.left_center(), rect.right_center()], stroke);
-            painter.line_segment([rect.center_top(), rect.center_bottom()], stroke);
-            painter.circle_filled(center, 2.0_f32, color);
-        }
-        Tool::Brush => {
-            painter.line_segment(
-                [rect.left_bottom(), rect.right_top()],
-                Stroke::new(3.0_f32, color),
-            );
-            painter.circle_filled(rect.left_bottom(), 2.0_f32, color);
-        }
-        Tool::Spray => {
-            painter.line_segment(
-                [
-                    rect.left_bottom() + Vec2::new(1.0, -1.0),
-                    rect.center() + Vec2::new(1.0, 1.0),
-                ],
-                Stroke::new(2.0_f32, color),
-            );
-            painter.line_segment(
-                [
-                    rect.center() + Vec2::new(1.0, 1.0),
-                    rect.right_top() - Vec2::new(2.0, 1.0),
-                ],
-                stroke,
-            );
-            painter.circle_filled(rect.right_top() + Vec2::new(-1.0, 1.0), 1.0, color);
-            painter.circle_filled(rect.right_center() + Vec2::new(2.0, 0.0), 1.0, color);
-            painter.circle_filled(rect.center_top() + Vec2::new(2.0, -1.0), 1.0, color);
-        }
-        Tool::Eraser => {
-            painter.line_segment(
-                [rect.left_bottom(), rect.right_top()],
-                Stroke::new(5.0_f32, color),
-            );
-        }
-        Tool::Pipette => {
-            painter.line_segment(
-                [rect.left_bottom(), rect.right_top()],
-                Stroke::new(2.0_f32, color),
-            );
-            painter.circle_stroke(rect.left_bottom(), 3.0_f32, stroke);
-            painter.circle_filled(rect.right_top(), 1.5, color);
-        }
-        Tool::Bucket => {
-            let top_left = rect.left_top() + Vec2::new(2.0, 3.0);
-            let top_right = rect.right_top() - Vec2::new(2.0, 5.0);
-            let bottom_left = rect.left_bottom() + Vec2::new(3.0, -2.0);
-            let bottom_right = rect.right_bottom() - Vec2::new(3.0, 2.0);
-            painter.line_segment([top_left, top_right], stroke);
-            painter.line_segment([top_left, bottom_left], stroke);
-            painter.line_segment([top_right, bottom_right], stroke);
-            painter.line_segment([bottom_left, bottom_right], stroke);
-            painter.line_segment([top_right, rect.right_top()], stroke);
-        }
-        Tool::Line => {
-            painter.line_segment([rect.left_bottom(), rect.right_top()], stroke);
-        }
-        Tool::ConnectedLines => {
-            let points = [
-                rect.left_bottom(),
-                rect.left_top() + Vec2::new(2.0, 1.0),
-                rect.right_center() + Vec2::new(-1.0, -1.0),
-                rect.right_top(),
-            ];
-            painter.add(egui::Shape::line(points.to_vec(), stroke));
-            for point in points {
-                painter.circle_filled(point, 1.5, color);
-            }
-        }
-        Tool::Rectangle => {
-            painter.rect_stroke(rect, 0.0, stroke, egui::StrokeKind::Inside);
-        }
-        Tool::Circle => {
-            painter.circle_stroke(center, rect.width().min(rect.height()) / 2.0, stroke);
-        }
-        Tool::Text => {
-            painter.text(
-                rect.center(),
-                egui::Align2::CENTER_CENTER,
-                "T",
-                egui::FontId::proportional(18.0),
-                color,
-            );
-        }
-    }
+    let glyph = match tool {
+        Tool::Select => icon::SELECTION,
+        Tool::EllipseSelect => icon::CIRCLE_DASHED,
+        Tool::LassoSelect => icon::LASSO,
+        Tool::Move => icon::ARROWS_OUT_CARDINAL,
+        Tool::Brush => icon::PAINT_BRUSH,
+        Tool::Spray => icon::SPRAY_BOTTLE,
+        Tool::Eraser => icon::ERASER,
+        Tool::Pipette => icon::EYEDROPPER,
+        Tool::Bucket => icon::PAINT_BUCKET,
+        Tool::Line => icon::LINE_SEGMENT,
+        Tool::ConnectedLines => icon::LINE_SEGMENTS,
+        Tool::Rectangle => icon::RECTANGLE,
+        Tool::Circle => icon::CIRCLE,
+        Tool::Text => icon::TEXT_T,
+    };
+    painter.text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        glyph,
+        egui::FontId::proportional(18.0),
+        color,
+    );
 }
 
 pub fn show_palette_panel(app: &mut EframeApp, ui: &mut egui::Ui) {
@@ -564,30 +473,20 @@ pub fn show_layers_panel(app: &mut EframeApp, ui: &mut egui::Ui) {
         .default_size(210.0)
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.heading("Livelli");
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if layer_icon_button(ui, LayerIcon::New, true)
-                        .on_hover_text("Nuovo livello")
-                        .clicked()
-                    {
-                        app.execute_command(Command::CreateLayer);
-                    }
-                    if layer_icon_button(ui, LayerIcon::Duplicate, true)
-                        .on_hover_text("Duplica livello")
-                        .clicked()
-                    {
-                        app.execute_command(Command::DuplicateActiveLayer);
-                    }
-                });
-            });
-
-            ui.horizontal(|ui| {
-                if layer_icon_button(ui, LayerIcon::Delete, app.layers.len() > 1)
-                    .on_hover_text("Elimina livello")
+                ui.spacing_mut().item_spacing.x = 3.0;
+                if layer_icon_button(ui, LayerIcon::New, true)
+                    .on_hover_text("Nuovo livello")
                     .clicked()
                 {
-                    app.execute_command(Command::DeleteLayer(app.active_layer_idx));
+                    app.execute_command(Command::CreateLayer);
                 }
+                if layer_icon_button(ui, LayerIcon::Duplicate, true)
+                    .on_hover_text("Duplica livello")
+                    .clicked()
+                {
+                    app.execute_command(Command::DuplicateActiveLayer);
+                }
+                ui.separator();
                 if layer_icon_button(ui, LayerIcon::Up, app.active_layer_idx > 0)
                     .on_hover_text("Sposta su")
                     .clicked()
@@ -604,11 +503,19 @@ pub fn show_layers_panel(app: &mut EframeApp, ui: &mut egui::Ui) {
                 {
                     app.execute_command(Command::MoveLayerDown(app.active_layer_idx));
                 }
+                ui.separator();
                 if layer_icon_button(ui, LayerIcon::Merge, app.active_layer_idx > 0)
                     .on_hover_text("Fondi con i livelli sottostanti")
                     .clicked()
                 {
                     app.execute_command(Command::MergeLayersDown(app.active_layer_idx));
+                }
+                ui.separator();
+                if layer_icon_button(ui, LayerIcon::Delete, app.layers.len() > 1)
+                    .on_hover_text("Elimina livello")
+                    .clicked()
+                {
+                    app.execute_command(Command::DeleteLayer(app.active_layer_idx));
                 }
             });
 
@@ -623,32 +530,20 @@ pub fn show_layers_panel(app: &mut EframeApp, ui: &mut egui::Ui) {
                     let thumbnail = app.ui.layer_thumbnail_textures.get(idx);
 
                     let dark_mode = ui.visuals().dark_mode;
-                    let accent = Color32::from_rgb(61, 174, 233);
-                    let selected_fill = if dark_mode {
-                        Color32::from_rgb(43, 74, 92)
+                    let active_border = Color32::from_rgb(61, 174, 233);
+                    let inactive_border = if dark_mode {
+                        Color32::from_gray(78)
                     } else {
-                        Color32::from_rgb(224, 242, 251)
-                    };
-                    let selected_text = if dark_mode {
-                        Color32::from_rgb(220, 240, 250)
-                    } else {
-                        Color32::from_rgb(31, 119, 163)
+                        Color32::from_gray(195)
                     };
 
                     egui::Frame::NONE
-                        .fill(if is_active {
-                            selected_fill
-                        } else {
-                            ui.visuals().widgets.noninteractive.bg_fill
-                        })
+                        .fill(Color32::TRANSPARENT)
                         .inner_margin(egui::Margin::symmetric(3, 2))
                         .stroke(if is_active {
-                            Stroke::new(1.0_f32, accent)
+                            Stroke::new(1.5_f32, active_border)
                         } else {
-                            Stroke::new(
-                                1.0_f32,
-                                ui.visuals().widgets.noninteractive.bg_stroke.color,
-                            )
+                            Stroke::new(1.0_f32, inactive_border)
                         })
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
@@ -657,11 +552,7 @@ pub fn show_layers_panel(app: &mut EframeApp, ui: &mut egui::Ui) {
                                     Vec2::splat(eye_size),
                                     egui::Sense::click(),
                                 );
-                                let eye_color = if is_active {
-                                    selected_text
-                                } else {
-                                    ui.visuals().text_color()
-                                };
+                                let eye_color = ui.visuals().text_color();
                                 paint_visibility_icon(
                                     ui,
                                     eye_rect,
@@ -721,11 +612,7 @@ pub fn show_layers_panel(app: &mut EframeApp, ui: &mut egui::Ui) {
                                 }
                                 thumbnail_response.on_hover_text("Anteprima livello");
 
-                                let name_color = if is_active {
-                                    selected_text
-                                } else {
-                                    ui.visuals().text_color()
-                                };
+                                let name_color = ui.visuals().text_color();
                                 ui.vertical(|ui| {
                                     ui.spacing_mut().item_spacing.y = 1.0;
                                     let name_button = egui::Button::new(
@@ -734,11 +621,7 @@ pub fn show_layers_panel(app: &mut EframeApp, ui: &mut egui::Ui) {
                                             .small()
                                             .color(name_color),
                                     )
-                                    .fill(if is_active {
-                                        selected_fill
-                                    } else {
-                                        ui.visuals().widgets.inactive.bg_fill
-                                    })
+                                    .fill(Color32::TRANSPARENT)
                                     .corner_radius(egui::CornerRadius::ZERO)
                                     .stroke(Stroke::NONE);
                                     if ui
@@ -819,93 +702,21 @@ fn layer_icon_button(ui: &mut egui::Ui, icon: LayerIcon, enabled: bool) -> egui:
         egui::StrokeKind::Inside,
     );
 
-    let center = rect.center();
-    match icon {
-        LayerIcon::New => {
-            ui.painter().line_segment(
-                [
-                    egui::pos2(center.x - 5.0, center.y),
-                    egui::pos2(center.x + 5.0, center.y),
-                ],
-                Stroke::new(1.5_f32, fg),
-            );
-            ui.painter().line_segment(
-                [
-                    egui::pos2(center.x, center.y - 5.0),
-                    egui::pos2(center.x, center.y + 5.0),
-                ],
-                Stroke::new(1.5_f32, fg),
-            );
-        }
-        LayerIcon::Duplicate => {
-            let back =
-                egui::Rect::from_min_size(rect.min + Vec2::new(6.0, 4.0), Vec2::new(10.0, 10.0));
-            let front =
-                egui::Rect::from_min_size(rect.min + Vec2::new(4.0, 6.0), Vec2::new(10.0, 10.0));
-            ui.painter().rect_stroke(
-                back,
-                1.0,
-                Stroke::new(1.0_f32, fg),
-                egui::StrokeKind::Inside,
-            );
-            ui.painter().rect_filled(front, 1.0, fill);
-            ui.painter().rect_stroke(
-                front,
-                1.0,
-                Stroke::new(1.0_f32, fg),
-                egui::StrokeKind::Inside,
-            );
-        }
-        LayerIcon::Delete => {
-            let can =
-                egui::Rect::from_min_size(rect.min + Vec2::new(7.0, 8.0), Vec2::new(10.0, 11.0));
-            ui.painter()
-                .rect_stroke(can, 1.0, Stroke::new(1.0_f32, fg), egui::StrokeKind::Inside);
-            ui.painter().line_segment(
-                [
-                    egui::pos2(rect.left() + 5.0, rect.top() + 7.0),
-                    egui::pos2(rect.right() - 5.0, rect.top() + 7.0),
-                ],
-                Stroke::new(1.0_f32, fg),
-            );
-            ui.painter().line_segment(
-                [
-                    egui::pos2(rect.left() + 9.0, rect.top() + 5.0),
-                    egui::pos2(rect.right() - 9.0, rect.top() + 5.0),
-                ],
-                Stroke::new(1.0_f32, fg),
-            );
-        }
-        LayerIcon::Up | LayerIcon::Down => {
-            let up = matches!(icon, LayerIcon::Up);
-            let points = if up {
-                vec![
-                    egui::pos2(center.x - 5.0, center.y + 1.0),
-                    egui::pos2(center.x, center.y - 5.0),
-                    egui::pos2(center.x + 5.0, center.y + 1.0),
-                ]
-            } else {
-                vec![
-                    egui::pos2(center.x - 5.0, center.y - 1.0),
-                    egui::pos2(center.x, center.y + 5.0),
-                    egui::pos2(center.x + 5.0, center.y - 1.0),
-                ]
-            };
-            ui.painter()
-                .add(egui::Shape::convex_polygon(points, fg, egui::Stroke::NONE));
-        }
-        LayerIcon::Merge => {
-            for dy in [-3.0, 0.0, 3.0] {
-                let y = center.y + dy;
-                ui.painter().rect_stroke(
-                    egui::Rect::from_center_size(egui::pos2(center.x, y), Vec2::new(12.0, 4.0)),
-                    1.0,
-                    Stroke::new(1.0_f32, fg),
-                    egui::StrokeKind::Inside,
-                );
-            }
-        }
-    }
+    let glyph = match icon {
+        LayerIcon::New => icon::PLUS,
+        LayerIcon::Duplicate => icon::COPY,
+        LayerIcon::Delete => icon::TRASH,
+        LayerIcon::Up => icon::ARROW_UP,
+        LayerIcon::Down => icon::ARROW_DOWN,
+        LayerIcon::Merge => icon::STACK,
+    };
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        glyph,
+        egui::FontId::proportional(17.0),
+        fg,
+    );
 
     response
 }
@@ -930,27 +741,14 @@ fn paint_visibility_icon(
         egui::StrokeKind::Inside,
     );
 
-    let stroke = Stroke::new(1.2_f32, color);
-    let left = egui::pos2(rect.left() + 3.0, rect.center().y);
-    let right = egui::pos2(rect.right() - 3.0, rect.center().y);
-    let top = egui::pos2(rect.center().x, rect.top() + 4.0);
-    let bottom = egui::pos2(rect.center().x, rect.bottom() - 4.0);
-    ui.painter().add(egui::Shape::closed_line(
-        vec![left, top, right, bottom],
-        stroke,
-    ));
-
-    if visible {
-        ui.painter().circle_filled(rect.center(), 2.0, color);
-    } else {
-        ui.painter().line_segment(
-            [
-                egui::pos2(rect.left() + 4.0, rect.bottom() - 4.0),
-                egui::pos2(rect.right() - 4.0, rect.top() + 4.0),
-            ],
-            Stroke::new(1.2_f32, color),
-        );
-    }
+    let glyph = if visible { icon::EYE } else { icon::EYE_SLASH };
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        glyph,
+        egui::FontId::proportional(15.0),
+        color,
+    );
 }
 
 fn update_layer_thumbnails(app: &mut EframeApp, ctx: &egui::Context) {

@@ -3,8 +3,10 @@
 use eframe::egui;
 use egui::{Color32, Vec2};
 
-use super::eframe_app::{ColorDialogTarget, EframeApp};
-use crate::app::Command;
+use super::eframe_app::{ColorAdjustmentDialog, ColorDialogTarget, EframeApp};
+use super::phosphor::regular as icon;
+use crate::app::{ColorAdjustment, Command};
+use sysinfo::{CpuRefreshKind, MemoryRefreshKind, RefreshKind, System};
 
 pub fn show_document_dialogs(app: &mut EframeApp, ctx: &egui::Context) {
     const MAX_DIMENSION: usize = 16_384;
@@ -142,7 +144,11 @@ pub fn show_document_dialogs(app: &mut EframeApp, ctx: &egui::Context) {
             .show(ctx, |ui| {
                 ui.group(|ui| {
                     ui.vertical_centered(|ui| {
-                        ui.label(egui::RichText::new("Dimensioni").strong());
+                        ui.label(
+                            egui::RichText::new("Dimensioni")
+                                .strong()
+                                .color(ui.visuals().text_color()),
+                        );
                     });
                     ui.add_space(6.0);
                     ui.label(format!("Originale: {} x {} px", app.width, app.height));
@@ -159,7 +165,11 @@ pub fn show_document_dialogs(app: &mut EframeApp, ctx: &egui::Context) {
                 ui.add_space(6.0);
                 ui.group(|ui| {
                     ui.vertical_centered(|ui| {
-                        ui.label(egui::RichText::new("Direzione").strong());
+                        ui.label(
+                            egui::RichText::new("Direzione")
+                                .strong()
+                                .color(ui.visuals().text_color()),
+                        );
                     });
                     ui.horizontal(|ui| {
                         ui.radio_value(&mut app.ui.rotation_clockwise, false, "↺ Antioraria");
@@ -170,7 +180,11 @@ pub fn show_document_dialogs(app: &mut EframeApp, ctx: &egui::Context) {
                 ui.add_space(6.0);
                 ui.group(|ui| {
                     ui.vertical_centered(|ui| {
-                        ui.label(egui::RichText::new("Angolo").strong());
+                        ui.label(
+                            egui::RichText::new("Angolo")
+                                .strong()
+                                .color(ui.visuals().text_color()),
+                        );
                     });
                     ui.radio_value(&mut app.ui.rotation_angle_mode, 0, "90 gradi");
                     ui.radio_value(&mut app.ui.rotation_angle_mode, 1, "180 gradi");
@@ -212,7 +226,11 @@ pub fn show_document_dialogs(app: &mut EframeApp, ctx: &egui::Context) {
             .open(&mut open)
             .show(ctx, |ui| {
                 ui.vertical_centered(|ui| {
-                    ui.label(egui::RichText::new("Stampante").strong());
+                    ui.label(
+                        egui::RichText::new("Stampante")
+                            .strong()
+                            .color(ui.visuals().text_color()),
+                    );
                 });
                 ui.add_space(8.0);
                 egui::Grid::new("print_dialog_details")
@@ -436,6 +454,188 @@ pub fn show_color_dialog(app: &mut EframeApp, ctx: &egui::Context) {
     } else if cancel_requested || !open {
         app.ui.color_dialog_target = None;
     }
+}
+
+pub fn show_color_adjustment_dialog(app: &mut EframeApp, ctx: &egui::Context) {
+    let Some(kind) = app.ui.color_adjustment_dialog else {
+        return;
+    };
+
+    let title = match kind {
+        ColorAdjustmentDialog::Threshold => "Soglia bianco e nero",
+        ColorAdjustmentDialog::Posterize => "Posterizzazione",
+        ColorAdjustmentDialog::BrightnessContrast => "Luminosità e contrasto",
+    };
+    let mut open = true;
+    let mut apply_requested = false;
+    let mut cancel_requested = false;
+
+    egui::Window::new(title)
+        .id(egui::Id::unique("color_adjustment_dialog"))
+        .collapsible(false)
+        .resizable(false)
+        .fixed_size(Vec2::new(380.0, 190.0))
+        .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+        .open(&mut open)
+        .show(ctx, |ui| {
+            match kind {
+                ColorAdjustmentDialog::Threshold => {
+                    ui.add(
+                        egui::Slider::new(&mut app.ui.threshold_value, 0..=255)
+                            .text("Soglia")
+                            .show_value(true),
+                    );
+                }
+                ColorAdjustmentDialog::Posterize => {
+                    ui.add(
+                        egui::Slider::new(&mut app.ui.posterize_levels, 2..=16)
+                            .text("Livelli per canale")
+                            .show_value(true),
+                    );
+                }
+                ColorAdjustmentDialog::BrightnessContrast => {
+                    ui.add(
+                        egui::Slider::new(&mut app.ui.color_brightness, -100..=100)
+                            .text("Luminosità")
+                            .show_value(true),
+                    );
+                    ui.add(
+                        egui::Slider::new(&mut app.ui.color_contrast, -100..=100)
+                            .text("Contrasto")
+                            .show_value(true),
+                    );
+                }
+            }
+            ui.add_space(8.0);
+            ui.separator();
+            (apply_requested, cancel_requested) = dialog_actions(ui, "Applica", true);
+        });
+
+    if apply_requested {
+        let adjustment = match kind {
+            ColorAdjustmentDialog::Threshold => ColorAdjustment::Threshold {
+                value: app.ui.threshold_value,
+            },
+            ColorAdjustmentDialog::Posterize => ColorAdjustment::Posterize {
+                levels: app.ui.posterize_levels,
+            },
+            ColorAdjustmentDialog::BrightnessContrast => ColorAdjustment::BrightnessContrast {
+                brightness: app.ui.color_brightness,
+                contrast: app.ui.color_contrast,
+            },
+        };
+        app.execute_command(Command::ApplyColorAdjustment(adjustment));
+        app.ui.color_adjustment_dialog = None;
+    } else if cancel_requested || !open {
+        app.ui.color_adjustment_dialog = None;
+    }
+}
+
+pub fn show_about_dialog(app: &mut EframeApp, ctx: &egui::Context) {
+    if !app.ui.show_about_dialog {
+        return;
+    }
+
+    let system_info = app
+        .ui
+        .about_system_info
+        .get_or_insert_with(collect_system_configuration)
+        .clone();
+    let mut open = app.ui.show_about_dialog;
+    let mut close_requested = false;
+
+    egui::Window::new(format!("{} About PixelCraft", icon::INFO))
+        .id(egui::Id::unique("about_dialog"))
+        .collapsible(false)
+        .resizable(false)
+        .fixed_size(Vec2::new(440.0, 330.0))
+        .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+        .open(&mut open)
+        .show(ctx, |ui| {
+            ui.vertical_centered(|ui| {
+                ui.heading("PixelCraft");
+                ui.label(format!("Versione {}", env!("CARGO_PKG_VERSION")));
+                ui.label("Editor di pixel art e immagini raster");
+            });
+            ui.add_space(12.0);
+            ui.separator();
+            ui.label(
+                egui::RichText::new("Configurazione di sistema")
+                    .strong()
+                    .color(ui.visuals().text_color()),
+            );
+            ui.add_space(4.0);
+            egui::Grid::new("about_system_configuration")
+                .num_columns(2)
+                .spacing([16.0, 6.0])
+                .show(ui, |ui| {
+                    for (label, value) in &system_info {
+                        ui.weak(label);
+                        ui.label(value);
+                        ui.end_row();
+                    }
+                });
+            ui.add_space(8.0);
+            ui.separator();
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                close_requested = ui.button("Chiudi").clicked();
+            });
+        });
+
+    app.ui.show_about_dialog = open && !close_requested;
+}
+
+fn collect_system_configuration() -> Vec<(String, String)> {
+    let refresh = RefreshKind::nothing()
+        .with_cpu(
+            CpuRefreshKind::everything()
+                .without_usage()
+                .without_frequency(),
+        )
+        .with_memory(MemoryRefreshKind::nothing().with_ram());
+    let system = System::new_with_specifics(refresh).ok();
+
+    let operating_system = System::long_os_version()
+        .or_else(|_| System::os_version())
+        .unwrap_or_else(|_| System::name().unwrap_or_else(|_| "Non disponibile".to_owned()));
+    let kernel = System::kernel_version().unwrap_or_else(|_| "Non disponibile".to_owned());
+    let processor = system
+        .as_ref()
+        .and_then(|system| system.cpus().first())
+        .map(|cpu| cpu.brand().trim())
+        .filter(|brand| !brand.is_empty())
+        .unwrap_or("Non disponibile")
+        .to_owned();
+    let logical_cores = system
+        .as_ref()
+        .map(|system| system.cpus().len())
+        .filter(|count| *count > 0)
+        .map(|count| count.to_string())
+        .unwrap_or_else(|| "Non disponibile".to_owned());
+    let physical_cores = System::physical_core_count()
+        .map(|count| count.to_string())
+        .unwrap_or_else(|_| "Non disponibile".to_owned());
+    let memory = system
+        .as_ref()
+        .map(|system| system.total_memory())
+        .filter(|bytes| *bytes > 0)
+        .map(|bytes| format!("{:.1} GiB", bytes as f64 / 1_073_741_824.0))
+        .unwrap_or_else(|| "Non disponibile".to_owned());
+
+    vec![
+        (
+            "Sistema operativo".to_owned(),
+            format!("{operating_system} ({})", std::env::consts::OS),
+        ),
+        ("Kernel".to_owned(), kernel),
+        ("Architettura".to_owned(), std::env::consts::ARCH.to_owned()),
+        ("Processore".to_owned(), processor),
+        (
+            "Core".to_owned(),
+            format!("{physical_cores} fisici · {logical_cores} logici"),
+        ),
+        ("Memoria RAM".to_owned(), memory),
+    ]
 }
 
 fn dimension_input(

@@ -3,6 +3,8 @@
 //! The reusable application library and eframe integration live in `lib.rs`
 //! and `ui::eframe_app`; this file only launches the native window.
 
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use eframe::egui;
 
 use pixel_craft::ui::EframeApp;
