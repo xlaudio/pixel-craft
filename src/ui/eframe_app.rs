@@ -129,9 +129,10 @@ impl EframeApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let document = PaintApp::new_headless();
         let mut app = Self::from_document(document);
-        let theme = resolve_appearance(app.ui.appearance, cc.integration_info.system_theme);
-        cc.egui_ctx.set_style(style_for_theme(theme));
-        app.ui.applied_dark_theme = theme == eframe::Theme::Dark;
+        let theme = resolve_appearance(app.ui.appearance, cc.egui_ctx.system_theme());
+        cc.egui_ctx.set_style_of(theme, style_for_theme(theme));
+        cc.egui_ctx.set_theme(theme);
+        app.ui.applied_dark_theme = theme == egui::Theme::Dark;
         app
     }
 
@@ -177,11 +178,12 @@ impl EframeApp {
         self.ui.status_message = Some((message.to_string(), std::time::Instant::now()));
     }
 
-    pub fn apply_appearance(&mut self, ctx: &egui::Context, system_theme: Option<eframe::Theme>) {
+    pub fn apply_appearance(&mut self, ctx: &egui::Context, system_theme: Option<egui::Theme>) {
         let theme = resolve_appearance(self.ui.appearance, system_theme);
-        let is_dark = theme == eframe::Theme::Dark;
+        let is_dark = theme == egui::Theme::Dark;
         if self.ui.applied_dark_theme != is_dark {
-            ctx.set_style(style_for_theme(theme));
+            ctx.set_style_of(theme, style_for_theme(theme));
+            ctx.set_theme(theme);
             self.ui.applied_dark_theme = is_dark;
         }
     }
@@ -189,7 +191,11 @@ impl EframeApp {
     pub fn update_texture(&mut self, ui: &mut egui::Ui) {
         let revision = self.document.document_revision;
         let document_size = [self.width, self.height];
-        let texture_size = self.ui.canvas_texture.as_ref().map(TextureHandle::size);
+        let texture_size = self
+            .ui
+            .canvas_texture
+            .as_ref()
+            .map(TextureHandle::resolution);
         let needs_update = self.ui.canvas_texture.is_none()
             || self.ui.textured_document_revision != Some(revision)
             || texture_size != Some(document_size);
@@ -213,8 +219,9 @@ impl EframeApp {
 }
 
 impl eframe::App for EframeApp {
-    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
-        self.apply_appearance(ctx, frame.info().system_theme);
+    fn ui(&mut self, root_ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = root_ui.ctx().clone();
+        self.apply_appearance(&ctx, ctx.system_theme());
 
         ctx.input(|i| {
             let text_editing = self.ui.text_editing;
@@ -317,9 +324,9 @@ impl eframe::App for EframeApp {
             }
         });
 
-        egui::TopBottomPanel::top("menu_bar").show(ctx, |ui| {
-            egui::menu::bar(ui, |ui| {
-                super::menu::show_menu_file(self, ui, ctx);
+        egui::Panel::top("menu_bar").show(root_ui, |ui| {
+            egui::MenuBar::new().ui(ui, |ui| {
+                super::menu::show_menu_file(self, ui, &ctx);
                 super::menu::show_menu_edit(self, ui);
                 super::menu::show_menu_view(self, ui);
                 super::menu::show_menu_image(self, ui);
@@ -356,12 +363,12 @@ impl eframe::App for EframeApp {
             });
         });
 
-        super::panels::show_tools_panel(self, ctx);
-        super::panels::show_layers_panel(self, ctx);
-        super::panels::show_palette_panel(self, ctx);
-        super::canvas::show_canvas(self, ctx);
-        super::dialogs::show_document_dialogs(self, ctx);
-        super::dialogs::show_color_dialog(self, ctx);
+        super::panels::show_tools_panel(self, root_ui);
+        super::panels::show_layers_panel(self, root_ui);
+        super::panels::show_palette_panel(self, root_ui);
+        super::canvas::show_canvas(self, root_ui);
+        super::dialogs::show_document_dialogs(self, &ctx);
+        super::dialogs::show_color_dialog(self, &ctx);
     }
 }
 
@@ -376,23 +383,23 @@ impl EframeApp {
     }
 }
 
-fn resolve_appearance(
-    appearance: Appearance,
-    system_theme: Option<eframe::Theme>,
-) -> eframe::Theme {
+fn resolve_appearance(appearance: Appearance, system_theme: Option<egui::Theme>) -> egui::Theme {
     match appearance {
-        Appearance::System => system_theme.unwrap_or(eframe::Theme::Light),
-        Appearance::Dark => eframe::Theme::Dark,
-        Appearance::Light => eframe::Theme::Light,
+        Appearance::System => system_theme.unwrap_or(egui::Theme::Light),
+        Appearance::Dark => egui::Theme::Dark,
+        Appearance::Light => egui::Theme::Light,
     }
 }
 
-fn style_for_theme(theme: eframe::Theme) -> egui::Style {
+fn style_for_theme(theme: egui::Theme) -> egui::Style {
     let mut style = egui::Style::default();
-    let mut visuals = theme.egui_visuals();
+    let mut visuals = match theme {
+        egui::Theme::Dark => egui::Visuals::dark(),
+        egui::Theme::Light => egui::Visuals::light(),
+    };
     let accent = Color32::from_rgb(61, 174, 233);
 
-    if theme == eframe::Theme::Light {
+    if theme == egui::Theme::Light {
         visuals.window_fill = Color32::from_rgb(239, 240, 241);
         visuals.panel_fill = Color32::from_rgb(252, 252, 252);
         visuals.extreme_bg_color = Color32::WHITE;
@@ -406,21 +413,21 @@ fn style_for_theme(theme: eframe::Theme) -> egui::Style {
     visuals.widgets.open.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
     visuals.selection.bg_fill = accent;
     visuals.selection.stroke = Stroke::new(1.0_f32, accent);
-    let square_corners = egui::Rounding::same(0.0);
-    visuals.window_rounding = square_corners;
-    visuals.menu_rounding = square_corners;
-    visuals.widgets.noninteractive.rounding = square_corners;
-    visuals.widgets.inactive.rounding = square_corners;
-    visuals.widgets.hovered.rounding = square_corners;
-    visuals.widgets.active.rounding = square_corners;
-    visuals.widgets.open.rounding = square_corners;
+    let square_corners = egui::CornerRadius::ZERO;
+    visuals.window_corner_radius = square_corners;
+    visuals.menu_corner_radius = square_corners;
+    visuals.widgets.noninteractive.corner_radius = square_corners;
+    visuals.widgets.inactive.corner_radius = square_corners;
+    visuals.widgets.hovered.corner_radius = square_corners;
+    visuals.widgets.active.corner_radius = square_corners;
+    visuals.widgets.open.corner_radius = square_corners;
     visuals.handle_shape = egui::style::HandleShape::Rect { aspect_ratio: 0.6 };
     visuals.window_shadow = egui::epaint::Shadow::NONE;
     visuals.popup_shadow = egui::epaint::Shadow::NONE;
 
     style.spacing.item_spacing = Vec2::new(8.0, 4.0);
-    style.spacing.window_margin = egui::Margin::same(8.0);
-    style.spacing.menu_margin = egui::Margin::same(4.0);
+    style.spacing.window_margin = egui::Margin::same(8);
+    style.spacing.menu_margin = egui::Margin::same(4);
     style.spacing.button_padding = Vec2::new(8.0, 4.0);
     style.spacing.interact_size = Vec2::new(40.0, 24.0);
     style.spacing.scroll.bar_width = 12.0;
@@ -624,7 +631,7 @@ fn vibrant_palette() -> Vec<Color32> {
 
 #[cfg(test)]
 mod tests {
-    use super::{resolve_appearance, style_for_theme, Appearance, EframeApp};
+    use super::{Appearance, EframeApp, resolve_appearance, style_for_theme};
     use crate::{app::Command, model::PaintApp};
 
     #[test]
@@ -636,45 +643,46 @@ mod tests {
             height: 10,
         });
 
-        assert!(app
-            .ui
-            .status_message
-            .as_ref()
-            .is_some_and(|(message, _)| message.contains("Dimensioni immagine non valide")));
+        assert!(
+            app.ui
+                .status_message
+                .as_ref()
+                .is_some_and(|(message, _)| message.contains("Dimensioni immagine non valide"))
+        );
     }
 
     #[test]
     fn theme_selection_respects_system_and_explicit_preferences() {
         assert_eq!(
-            resolve_appearance(Appearance::System, Some(eframe::Theme::Dark)),
-            eframe::Theme::Dark
+            resolve_appearance(Appearance::System, Some(egui::Theme::Dark)),
+            egui::Theme::Dark
         );
         assert_eq!(
             resolve_appearance(Appearance::System, None),
-            eframe::Theme::Light
+            egui::Theme::Light
         );
         assert_eq!(
-            resolve_appearance(Appearance::Dark, Some(eframe::Theme::Light)),
-            eframe::Theme::Dark
+            resolve_appearance(Appearance::Dark, Some(egui::Theme::Light)),
+            egui::Theme::Dark
         );
         assert_eq!(
-            resolve_appearance(Appearance::Light, Some(eframe::Theme::Dark)),
-            eframe::Theme::Light
+            resolve_appearance(Appearance::Light, Some(egui::Theme::Dark)),
+            egui::Theme::Light
         );
     }
 
     #[test]
     fn themes_keep_square_widget_corners() {
-        let square = egui::Rounding::same(0.0);
-        for theme in [eframe::Theme::Light, eframe::Theme::Dark] {
+        let square = egui::CornerRadius::ZERO;
+        for theme in [egui::Theme::Light, egui::Theme::Dark] {
             let visuals = style_for_theme(theme).visuals;
-            assert_eq!(visuals.window_rounding, square);
-            assert_eq!(visuals.menu_rounding, square);
-            assert_eq!(visuals.widgets.noninteractive.rounding, square);
-            assert_eq!(visuals.widgets.inactive.rounding, square);
-            assert_eq!(visuals.widgets.hovered.rounding, square);
-            assert_eq!(visuals.widgets.active.rounding, square);
-            assert_eq!(visuals.widgets.open.rounding, square);
+            assert_eq!(visuals.window_corner_radius, square);
+            assert_eq!(visuals.menu_corner_radius, square);
+            assert_eq!(visuals.widgets.noninteractive.corner_radius, square);
+            assert_eq!(visuals.widgets.inactive.corner_radius, square);
+            assert_eq!(visuals.widgets.hovered.corner_radius, square);
+            assert_eq!(visuals.widgets.active.corner_radius, square);
+            assert_eq!(visuals.widgets.open.corner_radius, square);
         }
     }
 }

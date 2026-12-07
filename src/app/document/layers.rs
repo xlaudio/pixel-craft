@@ -452,10 +452,12 @@ mod tests {
         assert_eq!((app.width, app.height), (147, 123));
         assert_eq!(app.layers[0].pixels.len(), 147 * 123);
         assert_eq!(app.layers[1].pixels.len(), 147 * 123);
-        assert!(app.layers[1]
-            .pixels
-            .iter()
-            .any(|pixel| *pixel == Color32::TRANSPARENT));
+        assert!(
+            app.layers[1]
+                .pixels
+                .iter()
+                .any(|pixel| *pixel == Color32::TRANSPARENT)
+        );
         assert!(app.layers[1].pixels.iter().any(|pixel| pixel.a() > 0));
     }
 

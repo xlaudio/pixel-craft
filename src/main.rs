@@ -13,8 +13,6 @@ use pixel_craft::ui::EframeApp;
 
 fn main() -> Result<(), eframe::Error> {
     let options = eframe::NativeOptions {
-        follow_system_theme: true,
-        default_theme: eframe::Theme::Light,
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1150.0, 750.0])
             .with_title("PixelCraft"),
@@ -24,6 +22,6 @@ fn main() -> Result<(), eframe::Error> {
     eframe::run_native(
         "PixelCraft",
         options,
-        Box::new(|cc| Box::new(EframeApp::new(cc))),
+        Box::new(|cc| Ok(Box::new(EframeApp::new(cc)))),
     )
 }

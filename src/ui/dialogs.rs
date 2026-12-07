@@ -180,7 +180,7 @@ pub fn show_document_dialogs(app: &mut EframeApp, ctx: &egui::Context) {
                         ui.add_enabled(
                             app.ui.rotation_angle_mode == 3,
                             egui::DragValue::new(&mut app.ui.rotation_custom_degrees)
-                                .clamp_range(0..=360)
+                                .range(0..=360)
                                 .suffix(" gradi"),
                         );
                     });
@@ -220,7 +220,7 @@ pub fn show_document_dialogs(app: &mut EframeApp, ctx: &egui::Context) {
                     .spacing([10.0, 8.0])
                     .show(ui, |ui| {
                         ui.label("Nome:");
-                        egui::ComboBox::from_id_source("print_dialog_printer")
+                        egui::ComboBox::from_id_salt("print_dialog_printer")
                             .selected_text("Stampa su file (PDF)")
                             .show_ui(ui, |ui| {
                                 let _ = ui.selectable_label(true, "Stampa su file (PDF)");
@@ -289,7 +289,7 @@ pub fn show_color_dialog(app: &mut EframeApp, ctx: &egui::Context) {
     let mut accept_requested = false;
     let mut cancel_requested = false;
     egui::Window::new(title)
-        .id(egui::Id::new("custom_color_dialog"))
+        .id(egui::Id::unique("custom_color_dialog"))
         .collapsible(false)
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
@@ -375,34 +375,22 @@ pub fn show_color_dialog(app: &mut EframeApp, ctx: &egui::Context) {
 
                             ui.label("R");
                             rgb_changed |= ui
-                                .add(
-                                    egui::DragValue::new(&mut app.ui.color_rgb[0])
-                                        .clamp_range(0..=255),
-                                )
+                                .add(egui::DragValue::new(&mut app.ui.color_rgb[0]).range(0..=255))
                                 .changed();
                             ui.end_row();
                             ui.label("G");
                             rgb_changed |= ui
-                                .add(
-                                    egui::DragValue::new(&mut app.ui.color_rgb[1])
-                                        .clamp_range(0..=255),
-                                )
+                                .add(egui::DragValue::new(&mut app.ui.color_rgb[1]).range(0..=255))
                                 .changed();
                             ui.end_row();
                             ui.label("B");
                             rgb_changed |= ui
-                                .add(
-                                    egui::DragValue::new(&mut app.ui.color_rgb[2])
-                                        .clamp_range(0..=255),
-                                )
+                                .add(egui::DragValue::new(&mut app.ui.color_rgb[2]).range(0..=255))
                                 .changed();
                             ui.end_row();
                             ui.label("A");
                             let alpha_changed = ui
-                                .add(
-                                    egui::DragValue::new(&mut app.ui.color_alpha)
-                                        .clamp_range(0..=255),
-                                )
+                                .add(egui::DragValue::new(&mut app.ui.color_alpha).range(0..=255))
                                 .changed();
                             rgb_changed |= alpha_changed;
                             ui.end_row();
@@ -458,12 +446,12 @@ fn dimension_input(
 ) -> bool {
     let mut changed = false;
     ui.horizontal(|ui| {
-        ui.add_sized([82.0, 28.0], egui::Label::new(label).wrap(false));
+        ui.add_sized([82.0, 28.0], egui::Label::new(label).truncate());
         let input_response = ui.add_sized(
             [190.0, 28.0],
             egui::DragValue::new(value)
                 .speed(1.0)
-                .clamp_range(1..=max_dimension),
+                .range(1..=max_dimension),
         );
         changed |= input_response.changed();
 
@@ -488,9 +476,9 @@ fn dimension_input(
 
         if input_response.hovered() || up_response.hovered() || down_response.hovered() {
             let scroll_y = ui.input_mut(|input| {
-                let delta = input.raw_scroll_delta.y;
+                let delta = input.smooth_scroll_delta.y;
                 if delta != 0.0 {
-                    input.raw_scroll_delta.y = 0.0;
+                    input.smooth_scroll_delta.y = 0.0;
                     input.smooth_scroll_delta.y = 0.0;
                 }
                 delta
@@ -511,7 +499,8 @@ fn dimension_input(
 fn paint_spinner_arrow(ui: &egui::Ui, rect: egui::Rect, response: &egui::Response, up: bool) {
     let visuals = ui.style().interact(response);
     ui.painter().rect_filled(rect, 0.0, visuals.bg_fill);
-    ui.painter().rect_stroke(rect, 0.0, visuals.bg_stroke);
+    ui.painter()
+        .rect_stroke(rect, 0.0, visuals.bg_stroke, egui::StrokeKind::Inside);
     let center = rect.center();
     let points = if up {
         [

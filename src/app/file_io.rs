@@ -7,8 +7,8 @@
 use egui::Color32;
 use printpdf::{Image, ImageTransform, Mm, PdfDocument};
 use quick_xml::{
-    events::{BytesStart, Event},
     Reader,
+    events::{BytesStart, Event},
 };
 use std::io::{Cursor, Read, Seek, Write};
 use zip::write::FileOptions;
@@ -645,6 +645,7 @@ mod tests {
         bottom.pixels[0] = Color32::from_rgb(12, 34, 56);
         let mut top = Layer::new("Livello & \"alto\"", 1, 1);
         top.pixels[0] = Color32::from_rgba_unmultiplied(78, 90, 123, 200);
+        let expected_rgba = top.pixels[0].to_srgba_unmultiplied();
         top.opacity = 0.5;
         top.visible = false;
         let merged_image = encode_png(1, 1, &[top.pixels[0]]).unwrap();
@@ -682,7 +683,7 @@ mod tests {
         })
         .unwrap()
         .to_rgba8();
-        assert_eq!(decoded.get_pixel(0, 0).0, [78, 90, 123, 200]);
+        assert_eq!(decoded.get_pixel(0, 0).0, expected_rgba);
     }
 
     #[test]
@@ -705,6 +706,7 @@ mod tests {
         bottom.pixels[0] = Color32::from_rgb(12, 34, 56);
         let mut top = Layer::new("Livello & alto", 2, 1);
         top.pixels[1] = Color32::from_rgba_unmultiplied(78, 90, 123, 200);
+        let expected_rgba = top.pixels[1].to_srgba_unmultiplied();
         top.opacity = 0.5;
         top.visible = false;
         let merged = encode_png(2, 1, &[Color32::TRANSPARENT; 2]).unwrap();
@@ -717,10 +719,7 @@ mod tests {
         assert_eq!(layers[0].name, "Sfondo");
         assert_eq!(layers[0].pixels[0], Color32::from_rgb(12, 34, 56));
         assert_eq!(layers[1].name, "Livello & alto");
-        assert_eq!(
-            layers[1].pixels[1].to_srgba_unmultiplied(),
-            [78, 90, 123, 200]
-        );
+        assert_eq!(layers[1].pixels[1].to_srgba_unmultiplied(), expected_rgba);
         assert_eq!(layers[1].opacity, 0.5);
         assert!(!layers[1].visible);
     }

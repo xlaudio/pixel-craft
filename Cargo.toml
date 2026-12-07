@@ -1,11 +1,12 @@
 [package]
 name = "pixel_craft"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
+rust-version = "1.100.1"
 
 [dependencies]
-eframe = "0.27"
-egui = "0.27"
+eframe = "0.38"
+egui = "0.38"
 arboard = { version = "3.7", features = ["wayland-data-control"] }
 image = "0.24"
 bytemuck = "1.14"

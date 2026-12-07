@@ -147,8 +147,12 @@ impl PaintApp {
 
 pub(super) fn composite_pixel(destination: Color32, source: Color32, opacity: f32) -> Color32 {
     let [source_red, source_green, source_blue, source_alpha] = source.to_srgba_unmultiplied();
-    let [destination_red, destination_green, destination_blue, destination_alpha] =
-        destination.to_srgba_unmultiplied();
+    let [
+        destination_red,
+        destination_green,
+        destination_blue,
+        destination_alpha,
+    ] = destination.to_srgba_unmultiplied();
     let source_alpha = source_alpha as f32 / 255.0 * opacity.clamp(0.0, 1.0);
     if source_alpha <= 0.0 {
         return destination;

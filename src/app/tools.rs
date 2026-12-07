@@ -5,7 +5,7 @@
 //! Gli algoritmi modificano i pixel del livello attivo e marcano la tela
 //! come da aggiornare.
 
-use ab_glyph::{point, Font, FontRef, PxScale, ScaleFont};
+use ab_glyph::{Font, FontRef, PxScale, ScaleFont, point};
 use egui::{Color32, Pos2};
 use std::collections::VecDeque;
 

@@ -25,8 +25,9 @@ use super::selection_renderer;
 use crate::app::Command;
 use crate::model::Tool;
 
-pub fn show_canvas(app: &mut EframeApp, ctx: &egui::Context) {
-    egui::CentralPanel::default().show(ctx, |ui| {
+pub fn show_canvas(app: &mut EframeApp, parent_ui: &mut egui::Ui) {
+    let ctx = parent_ui.ctx().clone();
+    egui::CentralPanel::default().show(parent_ui, |ui| {
         const SCROLLBAR_SIZE: f32 = 14.0;
         let panel_rect = ui.available_rect_before_wrap();
         let canvas_size = Vec2::new(
@@ -133,7 +134,7 @@ pub fn show_canvas(app: &mut EframeApp, ctx: &egui::Context) {
 
         // 2. egui converts Ctrl+wheel into a Zoom event; normal wheel stays a Scroll event.
         let (scroll_delta, zoom_delta, ctrl_pressed) =
-            ctx.input(|i| (i.raw_scroll_delta, i.zoom_delta(), i.modifiers.ctrl));
+            ctx.input(|i| (i.smooth_scroll_delta, i.zoom_delta(), i.modifiers.ctrl));
         if response.hovered() {
             if ctrl_pressed && zoom_delta != 1.0 {
                 let old_zoom = app.ui.zoom;
@@ -198,6 +199,7 @@ pub fn show_canvas(app: &mut EframeApp, ctx: &egui::Context) {
             canvas_screen_rect,
             0.0,
             Stroke::new(0.5_f32, Color32::from_gray(120)),
+            egui::StrokeKind::Inside,
         );
 
         let canvas_w = app.width as f32;
@@ -459,12 +461,14 @@ pub fn show_canvas(app: &mut EframeApp, ctx: &egui::Context) {
                                 rect,
                                 0.0,
                                 Stroke::new(preview_stroke_width, preview_color),
+                                egui::StrokeKind::Inside,
                             );
                         } else {
                             painter.rect_stroke(
                                 rect,
                                 0.0,
                                 Stroke::new(preview_stroke_width, preview_color),
+                                egui::StrokeKind::Inside,
                             );
                         }
                     }
@@ -515,16 +519,16 @@ pub fn show_canvas(app: &mut EframeApp, ctx: &egui::Context) {
                 let screen_pos = canvas_to_screen(data.pos);
                 let esc_pressed = ctx.input(|i| i.key_pressed(egui::Key::Escape));
                 let font_size = (data.font_size * app.ui.zoom).clamp(6.0, 400.0);
-                egui::Area::new(egui::Id::new("text_tool_editor"))
+                egui::Area::new(egui::Id::unique("text_tool_editor"))
                     .fixed_pos(screen_pos)
                     .order(egui::Order::Foreground)
-                    .show(ctx, |ui| {
-                        egui::Frame::none()
-                            .inner_margin(egui::Margin::same(2.0))
+                    .show(&ctx, |ui| {
+                        egui::Frame::NONE
+                            .inner_margin(egui::Margin::same(2))
                             .show(ui, |ui| {
                                 let response = ui.add(
                                     egui::TextEdit::multiline(&mut app.ui.text_content)
-                                        .frame(false)
+                                        .frame(egui::Frame::NONE)
                                         .text_color(data.color)
                                         .desired_width((font_size * 12.0).max(120.0))
                                         .desired_rows(3)
@@ -553,8 +557,7 @@ pub fn show_canvas(app: &mut EframeApp, ctx: &egui::Context) {
                                 );
 
                                 let commit_pressed = ctx.input(|input| {
-                                    input.key_pressed(egui::Key::Enter)
-                                        && input.modifiers.command
+                                    input.key_pressed(egui::Key::Enter) && input.modifiers.command
                                 });
                                 if esc_pressed || commit_pressed {
                                     app.commit_text_editor();
@@ -595,14 +598,14 @@ pub fn show_canvas(app: &mut EframeApp, ctx: &egui::Context) {
         // 8. Notifica Toast
         if let Some((msg, time)) = &app.ui.status_message {
             if time.elapsed().as_secs_f32() < 3.0 {
-                egui::Area::new(egui::Id::new("notice_toast"))
+                egui::Area::new(egui::Id::unique("notice_toast"))
                     .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -30.0))
-                    .show(ctx, |ui| {
+                    .show(&ctx, |ui| {
                         egui::Frame::popup(ui.style())
                             .fill(Color32::from_rgb(35, 38, 41))
                             .stroke(Stroke::new(1.5_f32, Color32::from_rgb(61, 174, 233)))
-                            .rounding(0.0)
-                            .inner_margin(egui::Margin::symmetric(16.0, 8.0))
+                            .corner_radius(egui::CornerRadius::ZERO)
+                            .inner_margin(egui::Margin::symmetric(16, 8))
                             .show(ui, |ui| {
                                 ui.label(
                                     egui::RichText::new(format!("ℹ  {}", msg))
@@ -653,9 +656,9 @@ fn paint_scrollbar(
     vertical: bool,
 ) {
     let id = if vertical {
-        egui::Id::new("canvas_vertical_scrollbar")
+        egui::Id::unique("canvas_vertical_scrollbar")
     } else {
-        egui::Id::new("canvas_horizontal_scrollbar")
+        egui::Id::unique("canvas_horizontal_scrollbar")
     };
     let response = ui.interact(bar_rect, id, Sense::click_and_drag());
     let track_length = if vertical {

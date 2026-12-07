@@ -57,7 +57,7 @@ pub fn show_menu_file(app: &mut EframeApp, ui: &mut egui::Ui, ctx: &egui::Contex
             app.ui.new_image_width = app.width;
             app.ui.new_image_height = app.height;
             app.ui.show_new_image_dialog = true;
-            ui.close_menu();
+            ui.close();
         }
         if ui.button("📂 Apri...").clicked() {
             if let Some(path) = rfd::FileDialog::new()
@@ -72,7 +72,7 @@ pub fn show_menu_file(app: &mut EframeApp, ui: &mut egui::Ui, ctx: &egui::Contex
                     app.execute_command(open_command_for_path(path_str.to_owned()));
                 }
             }
-            ui.close_menu();
+            ui.close();
         }
         ui.separator();
         if ui.button("💾 Salva").clicked() {
@@ -81,7 +81,7 @@ pub fn show_menu_file(app: &mut EframeApp, ui: &mut egui::Ui, ctx: &egui::Contex
                 .clone()
                 .unwrap_or_else(|| "output.png".to_string());
             app.execute_command(save_command_for_path(path));
-            ui.close_menu();
+            ui.close();
         }
         if ui.button("💾 Salva con nome...").clicked() {
             if let Some(path) = rfd::FileDialog::new()
@@ -96,11 +96,11 @@ pub fn show_menu_file(app: &mut EframeApp, ui: &mut egui::Ui, ctx: &egui::Contex
                     app.execute_command(save_command_for_path(path_str.to_owned()));
                 }
             }
-            ui.close_menu();
+            ui.close();
         }
         if ui.button("🖨 Stampa...").clicked() {
             app.ui.show_print_dialog = true;
-            ui.close_menu();
+            ui.close();
         }
         ui.separator();
         if ui.button("🚪 Esci").clicked() {
@@ -155,20 +155,20 @@ pub fn show_menu_edit(app: &mut EframeApp, ui: &mut egui::Ui) {
 
         if menu_action_button(ui, can_undo, "↶", "Undo", "Ctrl+Z").clicked() {
             app.execute_command(Command::Undo);
-            ui.close_menu();
+            ui.close();
         }
         if menu_action_button(ui, can_redo, "↷", "Redo", "Ctrl+Shift+Z").clicked() {
             app.execute_command(Command::Redo);
-            ui.close_menu();
+            ui.close();
         }
         ui.separator();
         if menu_action_button(ui, has_sel, "✂", "Cut", "Ctrl+X").clicked() {
             app.execute_command(Command::CutSelection);
-            ui.close_menu();
+            ui.close();
         }
         if menu_action_button(ui, has_sel, "📄", "Copy", "Ctrl+C").clicked() {
             app.execute_command(Command::CopySelection);
-            ui.close_menu();
+            ui.close();
         }
         if menu_action_button(ui, can_paste, "📋", "Paste as New Layer", "Ctrl+V").clicked() {
             app.execute_command(if app.clipboard.is_some() {
@@ -176,7 +176,7 @@ pub fn show_menu_edit(app: &mut EframeApp, ui: &mut egui::Ui) {
             } else {
                 Command::PasteFromSystemClipboard
             });
-            ui.close_menu();
+            ui.close();
         }
         if menu_action_button(
             ui,
@@ -188,20 +188,20 @@ pub fn show_menu_edit(app: &mut EframeApp, ui: &mut egui::Ui) {
         .clicked()
         {
             app.execute_command(Command::PasteInNewWindow);
-            ui.close_menu();
+            ui.close();
         }
         if menu_action_button(ui, has_sel, "", "Delete Selection", "Del").clicked() {
             app.execute_command(Command::DeleteSelection);
-            ui.close_menu();
+            ui.close();
         }
         ui.separator();
         if menu_action_button(ui, true, "⛶", "Select All", "Ctrl+A").clicked() {
             app.execute_command(Command::SelectAll);
-            ui.close_menu();
+            ui.close();
         }
         if menu_action_button(ui, has_sel, "⬚", "Deselect", "Ctrl+Shift+A").clicked() {
             app.execute_command(Command::Deselect);
-            ui.close_menu();
+            ui.close();
         }
         ui.separator();
         if menu_action_button(ui, has_sel, "", "Copy to File...", "").clicked() {
@@ -213,7 +213,7 @@ pub fn show_menu_edit(app: &mut EframeApp, ui: &mut egui::Ui) {
                     app.execute_command(Command::CopySelectionToFile(path.to_owned()));
                 }
             }
-            ui.close_menu();
+            ui.close();
         }
         if menu_action_button(ui, true, "", "Paste From File...", "").clicked() {
             if let Some(path) = rfd::FileDialog::new()
@@ -224,7 +224,7 @@ pub fn show_menu_edit(app: &mut EframeApp, ui: &mut egui::Ui) {
                     app.execute_command(Command::PasteFromFile(path.to_owned()));
                 }
             }
-            ui.close_menu();
+            ui.close();
         }
     });
 }
@@ -237,19 +237,19 @@ pub fn show_menu_view(app: &mut EframeApp, ui: &mut egui::Ui) {
     ui.menu_button("View", |ui| {
         if ui.button("🔍 Zoom 100% (Ctrl+0)").clicked() {
             app.reset_view();
-            ui.close_menu();
+            ui.close();
         }
         if ui.button("➕ Ingrandisci").clicked() {
             app.zoom_by(1.25);
-            ui.close_menu();
+            ui.close();
         }
         if ui.button("➖ Rimpicciolisci").clicked() {
             app.zoom_by(1.0 / 1.25);
-            ui.close_menu();
+            ui.close();
         }
         if ui.button("🎯 Centra Vista").clicked() {
             app.reset_view();
-            ui.close_menu();
+            ui.close();
         }
     });
 }
@@ -266,31 +266,31 @@ pub fn show_menu_image(app: &mut EframeApp, ui: &mut egui::Ui) {
             .clicked()
         {
             app.execute_command(Command::CropToSelection);
-            ui.close_menu();
+            ui.close();
         }
         if ui.button("🧹 Svuota livello attivo").clicked() {
             app.execute_command(Command::ClearActiveLayer);
-            ui.close_menu();
+            ui.close();
         }
         ui.separator();
         if ui.button("↔ Rifletti orizzontalmente").clicked() {
             app.execute_command(Command::FlipHorizontal);
-            ui.close_menu();
+            ui.close();
         }
         if ui.button("↕ Rifletti verticalmente").clicked() {
             app.execute_command(Command::FlipVertical);
-            ui.close_menu();
+            ui.close();
         }
         if ui.button("🔄 Ruota immagine...").clicked() {
             app.ui.rotation_angle_mode = 0;
             app.ui.rotation_custom_degrees = 2;
             app.ui.rotation_clockwise = true;
             app.ui.show_rotate_image_dialog = true;
-            ui.close_menu();
+            ui.close();
         }
         if ui.button("🎨 Inverti colori").clicked() {
             app.execute_command(Command::InvertColors);
-            ui.close_menu();
+            ui.close();
         }
         ui.separator();
         if ui.button("📐 Ridimensiona / Scala...").clicked() {
@@ -298,7 +298,7 @@ pub fn show_menu_image(app: &mut EframeApp, ui: &mut egui::Ui) {
             app.ui.resize_image_height = app.height;
             app.ui.lock_resize_aspect_ratio = true;
             app.ui.show_resize_image_dialog = true;
-            ui.close_menu();
+            ui.close();
         }
     });
 }
@@ -311,11 +311,11 @@ pub fn show_menu_colors(app: &mut EframeApp, ui: &mut egui::Ui) {
     ui.menu_button("Colors", |ui| {
         if ui.button("🎨 Inverti colori").clicked() {
             app.execute_command(Command::InvertColors);
-            ui.close_menu();
+            ui.close();
         }
         if ui.button("Modifica tavolozza...").clicked() {
             app.show_notice("Not yet implemented: Modifica tavolozza");
-            ui.close_menu();
+            ui.close();
         }
     });
 }
@@ -352,11 +352,11 @@ pub fn show_menu_settings(app: &mut EframeApp, ui: &mut egui::Ui) {
         ui.separator();
         if ui.button("Configura scorciatoie...").clicked() {
             app.show_notice("Not yet implemented: Configura scorciatoie");
-            ui.close_menu();
+            ui.close();
         }
         if ui.button("Configura barre degli strumenti...").clicked() {
             app.show_notice("Not yet implemented: Configura barre degli strumenti");
-            ui.close_menu();
+            ui.close();
         }
     });
 }

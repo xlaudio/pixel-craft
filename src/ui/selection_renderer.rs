@@ -107,9 +107,9 @@ fn contour_points(region: &SelectionRegion) -> Vec<Pos2> {
 
 #[cfg(test)]
 mod tests {
-    use super::{contour_points, dashed_segments, DASH_LENGTH};
+    use super::{DASH_LENGTH, contour_points, dashed_segments};
     use crate::model::SelectionRegion;
-    use egui::{pos2, Rect};
+    use egui::{Rect, pos2};
 
     #[test]
     fn renderer_builds_closed_contours_for_each_selection_geometry() {

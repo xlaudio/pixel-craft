@@ -19,7 +19,7 @@
 use eframe::egui;
 use egui::{Color32, Sense, Stroke, Vec2};
 
-use super::eframe_app::{palette_presets, ColorDialogTarget, EframeApp};
+use super::eframe_app::{ColorDialogTarget, EframeApp, palette_presets};
 use crate::app::Command;
 use crate::model::Tool;
 
@@ -27,11 +27,11 @@ use crate::model::Tool;
 // PANNELLO STRUMENTI (SX)
 // ============================================================================
 
-pub fn show_tools_panel(app: &mut EframeApp, ctx: &egui::Context) {
-    egui::SidePanel::left("tools_panel")
+pub fn show_tools_panel(app: &mut EframeApp, ui: &mut egui::Ui) {
+    egui::Panel::left("tools_panel")
         .resizable(false)
-        .default_width(104.0)
-        .show(ctx, |ui| {
+        .default_size(104.0)
+        .show(ui, |ui| {
             ui.scope(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::ZERO;
                 for row in [
@@ -73,7 +73,7 @@ pub fn show_tools_panel(app: &mut EframeApp, ctx: &egui::Context) {
                 ui.label("Font");
                 let font_families = ["DejaVu Sans", "Liberation Sans", "Noto Sans", "Arial"];
                 let mut font_family = app.ui.text_font_family.clone();
-                egui::ComboBox::from_id_source("text_font_family")
+                egui::ComboBox::from_id_salt("text_font_family")
                     .selected_text(&font_family)
                     .show_ui(ui, |ui| {
                         for family in font_families {
@@ -98,7 +98,7 @@ pub fn show_tools_panel(app: &mut EframeApp, ctx: &egui::Context) {
                 if ui
                     .add(
                         egui::DragValue::new(&mut font_size)
-                            .clamp_range(6.0..=400.0)
+                            .range(6.0..=400.0)
                             .speed(1.0)
                             .suffix(" px"),
                     )
@@ -134,7 +134,7 @@ pub fn show_tools_panel(app: &mut EframeApp, ctx: &egui::Context) {
                 if ui
                     .add(
                         egui::DragValue::new(&mut brush_size)
-                            .clamp_range(1.0..=80.0)
+                            .range(1.0..=80.0)
                             .speed(1.0)
                             .suffix(" px"),
                     )
@@ -159,7 +159,11 @@ fn tool_button(
     shortcut: &str,
 ) -> bool {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::hover());
-    let response = ui.interact(rect, egui::Id::new(("tool_button", label)), Sense::click());
+    let response = ui.interact(
+        rect,
+        egui::Id::unique(("tool_button", label)),
+        Sense::click(),
+    );
     let selected = current_tool == tool;
     let visuals = ui.visuals();
     let dark_mode = visuals.dark_mode;
@@ -212,6 +216,7 @@ fn tool_button(
         button_rect,
         0.0,
         Stroke::new(if selected { 1.5_f32 } else { 1.0_f32 }, border),
+        egui::StrokeKind::Inside,
     );
 
     let clicked = response.clicked();
@@ -234,7 +239,7 @@ fn paint_tool_icon(painter: &egui::Painter, rect: egui::Rect, tool: Tool, color:
     let center = rect.center();
     match tool {
         Tool::Select => {
-            painter.rect_stroke(rect, 0.0, stroke);
+            painter.rect_stroke(rect, 0.0, stroke, egui::StrokeKind::Inside);
         }
         Tool::EllipseSelect => {
             let points = (0..24)
@@ -330,7 +335,7 @@ fn paint_tool_icon(painter: &egui::Painter, rect: egui::Rect, tool: Tool, color:
             }
         }
         Tool::Rectangle => {
-            painter.rect_stroke(rect, 0.0, stroke);
+            painter.rect_stroke(rect, 0.0, stroke, egui::StrokeKind::Inside);
         }
         Tool::Circle => {
             painter.circle_stroke(center, rect.width().min(rect.height()) / 2.0, stroke);
@@ -347,10 +352,11 @@ fn paint_tool_icon(painter: &egui::Painter, rect: egui::Rect, tool: Tool, color:
     }
 }
 
-pub fn show_palette_panel(app: &mut EframeApp, ctx: &egui::Context) {
-    egui::TopBottomPanel::bottom("palette_panel")
+pub fn show_palette_panel(app: &mut EframeApp, ui: &mut egui::Ui) {
+    let ctx = ui.ctx().clone();
+    egui::Panel::bottom("palette_panel")
         .resizable(false)
-        .show(ctx, |ui| {
+        .show(ui, |ui| {
             let mut zoom_indicator_y = None;
             ui.horizontal(|ui| {
                 let (preview_rect, preview_response) =
@@ -366,12 +372,12 @@ pub fn show_palette_panel(app: &mut EframeApp, ctx: &egui::Context) {
                 );
                 let background_response = ui.interact(
                     background_rect,
-                    egui::Id::new("background_color_swatch"),
+                    egui::Id::unique("background_color_swatch"),
                     Sense::click(),
                 );
                 let foreground_response = ui.interact(
                     foreground_rect,
-                    egui::Id::new("foreground_color_swatch"),
+                    egui::Id::unique("foreground_color_swatch"),
                     Sense::click(),
                 );
                 ui.painter()
@@ -380,6 +386,7 @@ pub fn show_palette_panel(app: &mut EframeApp, ctx: &egui::Context) {
                     background_rect,
                     0.0,
                     Stroke::new(1.0_f32, Color32::DARK_GRAY),
+                    egui::StrokeKind::Inside,
                 );
                 ui.painter()
                     .rect_filled(foreground_rect, 0.0, app.brush_color);
@@ -387,6 +394,7 @@ pub fn show_palette_panel(app: &mut EframeApp, ctx: &egui::Context) {
                     foreground_rect,
                     0.0,
                     Stroke::new(2.0_f32, Color32::from_rgb(61, 174, 233)),
+                    egui::StrokeKind::Inside,
                 );
                 if background_response.double_clicked_by(egui::PointerButton::Primary) {
                     app.ui.color_dialog_target = Some(ColorDialogTarget::Background);
@@ -415,7 +423,7 @@ pub fn show_palette_panel(app: &mut EframeApp, ctx: &egui::Context) {
                         .get(app.ui.palette_preset)
                         .map(|preset| preset.0)
                         .unwrap_or("Base");
-                    egui::ComboBox::from_id_source("palette_preset")
+                    egui::ComboBox::from_id_salt("palette_preset")
                         .selected_text(selected)
                         .show_ui(ui, |ui| {
                             for (index, (name, palette)) in presets.iter().enumerate() {
@@ -446,11 +454,18 @@ pub fn show_palette_panel(app: &mut EframeApp, ctx: &egui::Context) {
                             + Vec2::new(col as f32 * swatch_size, row as f32 * swatch_size),
                         Vec2::splat(swatch_size),
                     );
-                    let response =
-                        ui.interact(rect, egui::Id::new(("palette_swatch", i)), Sense::click());
+                    let response = ui.interact(
+                        rect,
+                        egui::Id::unique(("palette_swatch", i)),
+                        Sense::click(),
+                    );
                     ui.painter().rect_filled(rect, 0.0, color);
-                    ui.painter()
-                        .rect_stroke(rect, 0.0, Stroke::new(1.0_f32, Color32::WHITE));
+                    ui.painter().rect_stroke(
+                        rect,
+                        0.0,
+                        Stroke::new(1.0_f32, Color32::WHITE),
+                        egui::StrokeKind::Inside,
+                    );
 
                     let is_foreground = app.brush_color == color;
                     let is_background = app.background_color == color;
@@ -464,6 +479,7 @@ pub fn show_palette_panel(app: &mut EframeApp, ctx: &egui::Context) {
                             rect.shrink(2.0),
                             0.0,
                             Stroke::new(1.0_f32, selected_color),
+                            egui::StrokeKind::Inside,
                         );
                     }
                     if is_foreground && is_background {
@@ -499,6 +515,7 @@ pub fn show_palette_panel(app: &mut EframeApp, ctx: &egui::Context) {
                                 rect,
                                 0.0,
                                 Stroke::new(1.0_f32, Color32::from_gray(180)),
+                                egui::StrokeKind::Inside,
                             );
                             if response.clicked_by(egui::PointerButton::Primary) {
                                 app.execute_command(Command::SetForegroundColor(color.into()));
@@ -512,10 +529,10 @@ pub fn show_palette_panel(app: &mut EframeApp, ctx: &egui::Context) {
             });
 
             if let Some(y) = zoom_indicator_y {
-                egui::Area::new(egui::Id::new("zoom_indicator"))
+                egui::Area::new(egui::Id::unique("zoom_indicator"))
                     .pivot(egui::Align2::RIGHT_CENTER)
                     .fixed_pos(egui::pos2(ui.max_rect().right() - 8.0, y))
-                    .show(ctx, |ui| {
+                    .show(&ctx, |ui| {
                         egui::Frame::popup(ui.style()).show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 if ui.small_button("−").on_hover_text("Riduci zoom").clicked() {
@@ -539,12 +556,13 @@ pub fn show_palette_panel(app: &mut EframeApp, ctx: &egui::Context) {
 // PANNELLO LIVELLI (DX)
 // ============================================================================
 
-pub fn show_layers_panel(app: &mut EframeApp, ctx: &egui::Context) {
-    update_layer_thumbnails(app, ctx);
-    egui::SidePanel::right("layers_panel")
+pub fn show_layers_panel(app: &mut EframeApp, ui: &mut egui::Ui) {
+    let ctx = ui.ctx().clone();
+    update_layer_thumbnails(app, &ctx);
+    egui::Panel::right("layers_panel")
         .resizable(true)
-        .default_width(210.0)
-        .show(ctx, |ui| {
+        .default_size(210.0)
+        .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.heading("Livelli");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -617,13 +635,13 @@ pub fn show_layers_panel(app: &mut EframeApp, ctx: &egui::Context) {
                         Color32::from_rgb(31, 119, 163)
                     };
 
-                    egui::Frame::none()
+                    egui::Frame::NONE
                         .fill(if is_active {
                             selected_fill
                         } else {
                             ui.visuals().widgets.noninteractive.bg_fill
                         })
-                        .inner_margin(egui::Margin::symmetric(3.0, 2.0))
+                        .inner_margin(egui::Margin::symmetric(3, 2))
                         .stroke(if is_active {
                             Stroke::new(1.0_f32, accent)
                         } else {
@@ -680,6 +698,7 @@ pub fn show_layers_panel(app: &mut EframeApp, ctx: &egui::Context) {
                                         1.0_f32,
                                         ui.visuals().widgets.noninteractive.bg_stroke.color,
                                     ),
+                                    egui::StrokeKind::Inside,
                                 );
                                 if let Some(texture) = thumbnail {
                                     ui.painter().image(
@@ -694,7 +713,7 @@ pub fn show_layers_panel(app: &mut EframeApp, ctx: &egui::Context) {
                                 }
                                 let thumbnail_response = ui.interact(
                                     thumbnail_rect,
-                                    egui::Id::new(("layer_thumbnail", idx)),
+                                    egui::Id::unique(("layer_thumbnail", idx)),
                                     Sense::click(),
                                 );
                                 if thumbnail_response.clicked() {
@@ -720,7 +739,7 @@ pub fn show_layers_panel(app: &mut EframeApp, ctx: &egui::Context) {
                                     } else {
                                         ui.visuals().widgets.inactive.bg_fill
                                     })
-                                    .rounding(0.0)
+                                    .corner_radius(egui::CornerRadius::ZERO)
                                     .stroke(Stroke::NONE);
                                     if ui
                                         .add_sized([ui.available_width(), 20.0], name_button)
@@ -779,7 +798,7 @@ fn layer_icon_button(ui: &mut egui::Ui, icon: LayerIcon, enabled: bool) -> egui:
     } else {
         egui::Sense::hover()
     };
-    let response = ui.interact(rect, ui.id().with(("layer_icon", icon as u8)), sense);
+    let response = ui.interact(rect, ui.scope_id().with(("layer_icon", icon as u8)), sense);
     let visuals = ui.style().interact(&response);
     let fill = if enabled {
         visuals.bg_fill
@@ -793,8 +812,12 @@ fn layer_icon_button(ui: &mut egui::Ui, icon: LayerIcon, enabled: bool) -> egui:
     };
 
     ui.painter().rect_filled(rect, 2.0, fill);
-    ui.painter()
-        .rect_stroke(rect, 2.0, Stroke::new(1.0_f32, visuals.bg_stroke.color));
+    ui.painter().rect_stroke(
+        rect,
+        2.0,
+        Stroke::new(1.0_f32, visuals.bg_stroke.color),
+        egui::StrokeKind::Inside,
+    );
 
     let center = rect.center();
     match icon {
@@ -819,16 +842,25 @@ fn layer_icon_button(ui: &mut egui::Ui, icon: LayerIcon, enabled: bool) -> egui:
                 egui::Rect::from_min_size(rect.min + Vec2::new(6.0, 4.0), Vec2::new(10.0, 10.0));
             let front =
                 egui::Rect::from_min_size(rect.min + Vec2::new(4.0, 6.0), Vec2::new(10.0, 10.0));
-            ui.painter()
-                .rect_stroke(back, 1.0, Stroke::new(1.0_f32, fg));
+            ui.painter().rect_stroke(
+                back,
+                1.0,
+                Stroke::new(1.0_f32, fg),
+                egui::StrokeKind::Inside,
+            );
             ui.painter().rect_filled(front, 1.0, fill);
-            ui.painter()
-                .rect_stroke(front, 1.0, Stroke::new(1.0_f32, fg));
+            ui.painter().rect_stroke(
+                front,
+                1.0,
+                Stroke::new(1.0_f32, fg),
+                egui::StrokeKind::Inside,
+            );
         }
         LayerIcon::Delete => {
             let can =
                 egui::Rect::from_min_size(rect.min + Vec2::new(7.0, 8.0), Vec2::new(10.0, 11.0));
-            ui.painter().rect_stroke(can, 1.0, Stroke::new(1.0_f32, fg));
+            ui.painter()
+                .rect_stroke(can, 1.0, Stroke::new(1.0_f32, fg), egui::StrokeKind::Inside);
             ui.painter().line_segment(
                 [
                     egui::pos2(rect.left() + 5.0, rect.top() + 7.0),
@@ -869,6 +901,7 @@ fn layer_icon_button(ui: &mut egui::Ui, icon: LayerIcon, enabled: bool) -> egui:
                     egui::Rect::from_center_size(egui::pos2(center.x, y), Vec2::new(12.0, 4.0)),
                     1.0,
                     Stroke::new(1.0_f32, fg),
+                    egui::StrokeKind::Inside,
                 );
             }
         }
@@ -894,6 +927,7 @@ fn paint_visibility_icon(
         rect,
         3.0,
         Stroke::new(1.0_f32, ui.visuals().widgets.inactive.bg_stroke.color),
+        egui::StrokeKind::Inside,
     );
 
     let stroke = Stroke::new(1.2_f32, color);
@@ -949,7 +983,7 @@ fn update_layer_thumbnails(app: &mut EframeApp, ctx: &egui::Context) {
 
 fn layer_thumbnail(layer: &crate::model::Layer, width: usize, height: usize) -> egui::ColorImage {
     let size = LAYER_THUMBNAIL_SIZE as usize;
-    let mut image = egui::ColorImage::new([size, size], Color32::from_gray(232));
+    let mut image = egui::ColorImage::new([size, size], vec![Color32::from_gray(232); size * size]);
     for y in 0..size {
         for x in 0..size {
             if (x / 8 + y / 8) % 2 == 1 {
@@ -1008,7 +1042,7 @@ mod tests {
 
         let thumbnail = layer_thumbnail(&layer, 4, 2);
 
-        assert_eq!(thumbnail.size, [30, 30]);
+        assert_eq!(thumbnail.resolution(), [30, 30]);
         assert_eq!(thumbnail[(15, 15)], Color32::from_rgb(224, 181, 184));
         assert_ne!(thumbnail[(15, 0)], thumbnail[(15, 15)]);
     }
@@ -1019,7 +1053,7 @@ mod tests {
 
         let thumbnail = layer_thumbnail(&layer, 0, 0);
 
-        assert_eq!(thumbnail.size, [30, 30]);
+        assert_eq!(thumbnail.resolution(), [30, 30]);
         assert_ne!(thumbnail[(0, 0)], thumbnail[(8, 0)]);
     }
 }

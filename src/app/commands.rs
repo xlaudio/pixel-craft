@@ -304,7 +304,13 @@ impl CommandEngine {
                     .layers
                     .get(app.active_layer_idx)
                     .and_then(|layer| layer.text_data.as_ref())
-                    .map(|data| (data.content.clone(), data.font_size, data.font_family.clone()));
+                    .map(|data| {
+                        (
+                            data.content.clone(),
+                            data.font_size,
+                            data.font_family.clone(),
+                        )
+                    });
                 if let Some((content, font_size, font_family)) = text_update {
                     app.update_text_edit(&content, font_size, &font_family, app.brush_color);
                 }
@@ -468,10 +474,12 @@ mod tests {
         assert_eq!(app.layers[1].pixels[2 * 16 + 6], app.brush_color);
         assert_eq!(app.layers[1].pixels[6 * 16 + 10], app.brush_color);
         engine.execute(&mut app, Command::Undo);
-        assert!(app.layers[1]
-            .pixels
-            .iter()
-            .all(|pixel| *pixel == Color32::TRANSPARENT));
+        assert!(
+            app.layers[1]
+                .pixels
+                .iter()
+                .all(|pixel| *pixel == Color32::TRANSPARENT)
+        );
     }
 
     #[test]
