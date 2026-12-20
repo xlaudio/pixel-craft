@@ -14,6 +14,20 @@ use sysinfo::{CpuRefreshKind, MemoryRefreshKind, RefreshKind, System};
 pub fn show_document_dialogs(app: &mut EframeApp, ctx: &egui::Context) {
     const MAX_DIMENSION: usize = 16_384;
     const MAX_PIXELS: usize = 100_000_000;
+    const NEW_IMAGE_PRESETS: &[(&str, usize, usize)] = &[
+        ("1024×768 px", 1024, 768),
+        ("HD · 1920×1080 px", 1920, 1080),
+        ("Quadrata · 2048×2048 px", 2048, 2048),
+        ("Social · 1080×1080 px", 1080, 1080),
+        // TODO(revisione): riattivare A0, A1 e A2 dopo aver verificato memoria,
+        // prestazioni e comportamento della cronologia su tele molto grandi.
+        // ("A0 · 6622×9354 px · 200 dpi", 6622, 9354),
+        // ("A1 · 4677×6622 px · 200 dpi", 4677, 6622),
+        // ("A2 · 4961×7016 px · 300 dpi", 4961, 7016),
+        ("A3 · 3508×4961 px · 300 dpi", 3508, 4961),
+        ("A4 · 2480×3508 px · 300 dpi", 2480, 3508),
+        ("A5 · 1748×2480 px · 300 dpi", 1748, 2480),
+    ];
 
     if app.ui.show_new_image_dialog {
         let mut open = app.ui.show_new_image_dialog;
@@ -22,7 +36,7 @@ pub fn show_document_dialogs(app: &mut EframeApp, ctx: &egui::Context) {
         egui::Window::new("Nuova immagine")
             .collapsible(false)
             .resizable(false)
-            .fixed_size(Vec2::new(360.0, 210.0))
+            .fixed_size(Vec2::new(390.0, 270.0))
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
             .open(&mut open)
             .show(ctx, |ui| {
@@ -38,6 +52,31 @@ pub fn show_document_dialogs(app: &mut EframeApp, ctx: &egui::Context) {
                     );
                 });
                 ui.add_space(6.0);
+                let selected_preset = NEW_IMAGE_PRESETS
+                    .iter()
+                    .find(|(_, width, height)| {
+                        *width == app.ui.new_image_width && *height == app.ui.new_image_height
+                    })
+                    .map(|(name, _, _)| *name)
+                    .unwrap_or("Personalizzato");
+                ui.horizontal(|ui| {
+                    ui.add_sized([82.0, 28.0], egui::Label::new("Preset:"));
+                    egui::ComboBox::from_id_salt("new_image_preset")
+                        .selected_text(selected_preset)
+                        .width(190.0)
+                        .show_ui(ui, |ui| {
+                            for &(name, width, height) in NEW_IMAGE_PRESETS {
+                                if ui
+                                    .add_sized([190.0, 24.0], egui::Button::new(name))
+                                    .clicked()
+                                {
+                                    app.ui.new_image_width = width;
+                                    app.ui.new_image_height = height;
+                                }
+                            }
+                        });
+                });
+                ui.add_space(4.0);
                 dimension_input(ui, "Larghezza:", &mut app.ui.new_image_width, MAX_DIMENSION);
                 dimension_input(ui, "Altezza:", &mut app.ui.new_image_height, MAX_DIMENSION);
                 let dimensions_valid = app
@@ -606,23 +645,21 @@ pub fn show_settings_dialog(app: &mut EframeApp, ctx: &egui::Context) {
         .open(&mut open)
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
-                if ui
-                    .selectable_label(
-                        app.ui.settings_tab == SettingsTab::General,
-                        format!("{} Generale", icon::SLIDERS_HORIZONTAL),
-                    )
-                    .clicked()
-                {
+                if settings_choice_button(
+                    ui,
+                    app.ui.settings_tab == SettingsTab::General,
+                    format!("{} Generale", icon::SLIDERS_HORIZONTAL),
+                )
+                .clicked() {
                     app.ui.settings_tab = SettingsTab::General;
                     app.ui.capturing_shortcut_for = None;
                 }
-                if ui
-                    .selectable_label(
-                        app.ui.settings_tab == SettingsTab::Shortcuts,
-                        format!("{} Configura scorciatoie", icon::KEYBOARD),
-                    )
-                    .clicked()
-                {
+                if settings_choice_button(
+                    ui,
+                    app.ui.settings_tab == SettingsTab::Shortcuts,
+                    format!("{} Configura scorciatoie", icon::KEYBOARD),
+                )
+                .clicked() {
                     app.ui.settings_tab = SettingsTab::Shortcuts;
                 }
             });
@@ -641,13 +678,12 @@ pub fn show_settings_dialog(app: &mut EframeApp, ctx: &egui::Context) {
                                     (Appearance::Dark, "Scuro (Dark)"),
                                     (Appearance::Light, "Chiaro (Light)"),
                                 ] {
-                                    if ui
-                                        .selectable_label(
-                                            app.ui.settings.appearance == mode,
-                                            label,
-                                        )
-                                        .clicked()
-                                    {
+                                    if settings_choice_button(
+                                        ui,
+                                        app.ui.settings.appearance == mode,
+                                        label,
+                                    )
+                                    .clicked() {
                                         app.ui.settings.appearance = mode;
                                         changed = true;
                                     }
@@ -789,7 +825,7 @@ pub fn show_settings_dialog(app: &mut EframeApp, ctx: &egui::Context) {
                                         } else {
                                             "Modifica"
                                         };
-                                        if ui.selectable_label(is_capturing, btn_label).clicked() {
+                                        if settings_choice_button(ui, is_capturing, btn_label).clicked() {
                                             app.ui.capturing_shortcut_for = if is_capturing {
                                                 None
                                             } else {
@@ -915,6 +951,23 @@ fn collect_system_configuration() -> Vec<(String, String)> {
         ),
         ("Memoria RAM".to_owned(), memory),
     ]
+}
+
+fn settings_choice_button(
+    ui: &mut egui::Ui,
+    selected: bool,
+    label: impl Into<String>,
+) -> egui::Response {
+    let text_color = if selected {
+        Color32::WHITE
+    } else {
+        ui.visuals().text_color()
+    };
+    let mut button = egui::Button::new(egui::RichText::new(label.into()).color(text_color));
+    if selected {
+        button = button.fill(ui.visuals().selection.bg_fill);
+    }
+    ui.add(button)
 }
 
 fn dimension_input(

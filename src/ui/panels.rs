@@ -464,34 +464,47 @@ pub fn show_palette_panel(app: &mut EframeApp, ui: &mut egui::Ui) {
                     response.on_hover_text("Sinistro: primo piano · Destro: sfondo");
                 }
                 ui.separator();
-                ui.vertical(|ui| {
-                    ui.label("Recenti");
-                    ui.horizontal(|ui| {
-                        let recent_colors = app
-                            .ui
-                            .recent_colors
-                            .iter()
-                            .take(15)
-                            .copied()
-                            .collect::<Vec<_>>();
-                        for color in recent_colors {
-                            let (rect, response) =
-                                ui.allocate_exact_size(Vec2::splat(20.0), Sense::click());
-                            ui.painter().rect_filled(rect, 0.0, color);
-                            ui.painter().rect_stroke(
-                                rect,
-                                0.0,
-                                Stroke::new(1.0_f32, Color32::from_gray(180)),
-                                egui::StrokeKind::Inside,
-                            );
-                            if response.clicked_by(egui::PointerButton::Primary) {
-                                app.execute_command(Command::SetForegroundColor(color.into()));
-                            } else if response.clicked_by(egui::PointerButton::Secondary) {
-                                app.execute_command(Command::SetBackgroundColor(color.into()));
-                            }
-                            response.on_hover_text("Sinistro: primo piano · Destro: sfondo");
+                ui.horizontal_top(|ui| {
+                    ui.add_sized([48.0, 40.0], egui::Label::new("Recenti:"));
+                    let recent_colors = app
+                        .ui
+                        .recent_colors
+                        .iter()
+                        .take(10)
+                        .copied()
+                        .collect::<Vec<_>>();
+                    let swatch_size = 20.0;
+                    let (recent_rect, _) = ui.allocate_exact_size(
+                        Vec2::new(swatch_size * 5.0, swatch_size * 2.0),
+                        Sense::hover(),
+                    );
+                    for (index, color) in recent_colors.into_iter().enumerate() {
+                        let col = index % 5;
+                        let row = index / 5;
+                        let rect = egui::Rect::from_min_size(
+                            recent_rect.min
+                                + Vec2::new(col as f32 * swatch_size, row as f32 * swatch_size),
+                            Vec2::splat(swatch_size),
+                        );
+                        let response = ui.interact(
+                            rect,
+                            egui::Id::unique(("recent_color_swatch", index)),
+                            Sense::click(),
+                        );
+                        ui.painter().rect_filled(rect, 0.0, color);
+                        ui.painter().rect_stroke(
+                            rect,
+                            0.0,
+                            Stroke::new(1.0_f32, Color32::from_gray(180)),
+                            egui::StrokeKind::Inside,
+                        );
+                        if response.clicked_by(egui::PointerButton::Primary) {
+                            app.execute_command(Command::SetForegroundColor(color.into()));
+                        } else if response.clicked_by(egui::PointerButton::Secondary) {
+                            app.execute_command(Command::SetBackgroundColor(color.into()));
                         }
-                    });
+                        response.on_hover_text("Sinistro: primo piano · Destro: sfondo");
+                    }
                 });
             });
         });
