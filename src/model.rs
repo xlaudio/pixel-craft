@@ -10,6 +10,7 @@
 //! - [`PaintApp`]      — Stato del documento, strumenti e cronologia
 
 use egui::{Color32, Pos2, Rect, Vec2};
+use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
 // ============================================================================
@@ -54,7 +55,7 @@ impl Layer {
 // 2. STRUMENTI DISPONIBILI
 // ============================================================================
 
-#[derive(PartialEq, Clone, Copy, Debug)]
+#[derive(PartialEq, Eq, Hash, Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Tool {
     Select,         // Selezione rettangolare (S)
     EllipseSelect,  // Selezione ellittica
@@ -69,6 +70,10 @@ pub enum Tool {
     ConnectedLines, // Linee collegate / polilinea
     Rectangle,      // Rettangolo (R)
     Circle,         // Cerchio / Ellisse (C)
+    Polygon,        // Poligono
+    Bezier,         // Curva di Bézier
+    ColorSelect,    // Selezione per colore
+    CloneStamp,     // Timbro / Clona
     Text,           // Testo (T)
 }
 
@@ -122,6 +127,11 @@ pub enum SelectionRegion {
     Rectangle(Rect),
     Ellipse(Rect),
     Polygon(Vec<Pos2>),
+    PixelMask {
+        width: usize,
+        height: usize,
+        pixels: Vec<bool>,
+    },
 }
 
 impl SelectionRegion {
@@ -154,6 +164,30 @@ impl SelectionRegion {
                 );
                 Rect::from_min_max(min, max)
             }
+            Self::PixelMask { width, height, pixels } => {
+                let mut min_x = *width;
+                let mut min_y = *height;
+                let mut max_x = 0;
+                let mut max_y = 0;
+                for (index, selected) in pixels.iter().enumerate() {
+                    if *selected {
+                        let x = index % *width;
+                        let y = index / *width;
+                        min_x = min_x.min(x);
+                        min_y = min_y.min(y);
+                        max_x = max_x.max(x + 1);
+                        max_y = max_y.max(y + 1);
+                    }
+                }
+                if min_x >= *width || min_y >= *height {
+                    Rect::from_min_max(Pos2::ZERO, Pos2::ZERO)
+                } else {
+                    Rect::from_min_max(
+                        Pos2::new(min_x as f32, min_y as f32),
+                        Pos2::new(max_x as f32, max_y as f32),
+                    )
+                }
+            }
         }
     }
 
@@ -170,6 +204,7 @@ impl SelectionRegion {
                 normalized_x * normalized_x + normalized_y * normalized_y <= 1.0
             }
             Self::Polygon(points) => point_in_polygon(point, points),
+            Self::PixelMask { .. } => self.bounds().contains(point),
         }
     }
 
@@ -177,6 +212,9 @@ impl SelectionRegion {
         let pixel = Rect::from_min_size(Pos2::new(x as f32, y as f32), Vec2::splat(1.0));
         match self {
             Self::Rectangle(_) => self.bounds().intersects(pixel),
+            Self::PixelMask { width, height, pixels } => {
+                x < *width && y < *height && pixels.get(y * *width + x).copied().unwrap_or(false)
+            }
             _ => self.contains(Pos2::new(x as f32 + 0.5, y as f32 + 0.5)),
         }
     }
@@ -198,6 +236,7 @@ impl SelectionRegion {
                         cross.abs() > f32::EPSILON
                     })
             }
+            Self::PixelMask { .. } => true,
             _ => true,
         }
     }
@@ -209,6 +248,7 @@ impl SelectionRegion {
             Self::Polygon(points) => {
                 Self::Polygon(points.iter().map(|point| *point + delta).collect())
             }
+            Self::PixelMask { .. } => Self::Rectangle(self.bounds().translate(delta)),
         }
     }
 
@@ -226,6 +266,10 @@ impl SelectionRegion {
             Self::Polygon(points) => {
                 Self::Polygon(points.iter().map(|point| scale_point(*point)).collect())
             }
+            Self::PixelMask { .. } => Self::Rectangle(Rect::from_min_max(
+                scale_point(self.bounds().min),
+                scale_point(self.bounds().max),
+            )),
         }
     }
 
@@ -277,6 +321,15 @@ impl SelectionRegion {
                 }
             }
             Self::Polygon(points) => points.clone(),
+            Self::PixelMask { .. } => {
+                let rect = self.bounds();
+                vec![
+                    rect.left_top(),
+                    rect.right_top(),
+                    rect.right_bottom(),
+                    rect.left_bottom(),
+                ]
+            }
         }
         .into_iter()
         .map(transform)

@@ -102,6 +102,10 @@ fn contour_points(region: &SelectionRegion) -> Vec<Pos2> {
             }
             contour
         }
+        SelectionRegion::PixelMask { .. } => {
+            let rect = region.bounds();
+            vec![rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom()]
+        }
     }
 }
 

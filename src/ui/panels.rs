@@ -35,24 +35,26 @@ pub fn show_tools_panel(app: &mut EframeApp, ui: &mut egui::Ui) {
         .show(ui, |ui| {
             ui.scope(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::ZERO;
+                let shortcuts = app.ui.settings.shortcuts.clone();
                 for row in [
-                    [(Tool::Select, "Selezione rettangolare", "S"), (Tool::Move, "Sposta", "M")],
+                    [(Tool::Select, "Selezione rettangolare"), (Tool::Move, "Sposta")],
                     [
-                        (Tool::EllipseSelect, "Selezione ellittica", ""),
-                        (Tool::LassoSelect, "Selezione libera", ""),
+                        (Tool::EllipseSelect, "Selezione ellittica"),
+                        (Tool::LassoSelect, "Selezione libera"),
                     ],
-                    [(Tool::Brush, "Pennello", "B"), (Tool::Spray, "Spray", "A")],
-                    [(Tool::Eraser, "Gomma", "E"), (Tool::Pipette, "Contagocce", "I")],
-                    [(Tool::Bucket, "Secchiello", "G"), (Tool::Line, "Linea", "L")],
+                    [(Tool::Brush, "Pennello"), (Tool::Spray, "Spray")],
+                    [(Tool::Eraser, "Gomma"), (Tool::Pipette, "Contagocce")],
+                    [(Tool::Bucket, "Secchiello"), (Tool::Line, "Linea")],
                     [
-                        (Tool::ConnectedLines, "Linee collegate", "P"),
-                        (Tool::Rectangle, "Rettangolo", "R"),
+                        (Tool::ConnectedLines, "Linee collegate"),
+                        (Tool::Rectangle, "Rettangolo"),
                     ],
                 ]
                 .iter()
                 {
                     ui.horizontal(|ui| {
-                        for &(tool, label, shortcut) in row {
+                        for &(tool, label) in row {
+                            let shortcut = shortcuts.key_name_for_tool(tool);
                             if tool_button(ui, app.current_tool, tool, label, shortcut) {
                                 app.execute_command(Command::SetTool(tool));
                             }
@@ -61,11 +63,35 @@ pub fn show_tools_panel(app: &mut EframeApp, ui: &mut egui::Ui) {
                 }
 
                 ui.horizontal(|ui| {
-                    if tool_button(ui, app.current_tool, Tool::Circle, "Ellisse", "C") {
+                    let circle_sc = shortcuts.key_name_for_tool(Tool::Circle);
+                    if tool_button(ui, app.current_tool, Tool::Circle, "Ellisse", circle_sc) {
                         app.execute_command(Command::SetTool(Tool::Circle));
                     }
-                    if tool_button(ui, app.current_tool, Tool::Text, "Testo", "T") {
+                    let text_sc = shortcuts.key_name_for_tool(Tool::Text);
+                    if tool_button(ui, app.current_tool, Tool::Text, "Testo", text_sc) {
                         app.execute_command(Command::SetTool(Tool::Text));
+                    }
+                });
+                ui.horizontal(|ui| {
+                    for (tool, label) in [
+                        (Tool::Polygon, "Poligono"),
+                        (Tool::Bezier, "Bézier"),
+                    ] {
+                        let shortcut = shortcuts.key_name_for_tool(tool);
+                        if tool_button(ui, app.current_tool, tool, label, shortcut) {
+                            app.execute_command(Command::SetTool(tool));
+                        }
+                    }
+                });
+                ui.horizontal(|ui| {
+                    for (tool, label) in [
+                        (Tool::ColorSelect, "Seleziona colore"),
+                        (Tool::CloneStamp, "Clona"),
+                    ] {
+                        let shortcut = shortcuts.key_name_for_tool(tool);
+                        if tool_button(ui, app.current_tool, tool, label, shortcut) {
+                            app.execute_command(Command::SetTool(tool));
+                        }
                     }
                 });
 
@@ -120,11 +146,33 @@ pub fn show_tools_panel(app: &mut EframeApp, ui: &mut egui::Ui) {
             }
             });
 
-            if matches!(app.current_tool, Tool::Rectangle | Tool::Circle) {
+            if matches!(app.current_tool, Tool::Rectangle | Tool::Circle | Tool::Polygon) {
                 let mut fill_shapes = app.fill_shapes;
                 if ui.checkbox(&mut fill_shapes, "Riempi forma").changed() {
                     app.execute_command(Command::SetFillShapes(fill_shapes));
                 }
+            }
+            if app.current_tool == Tool::Polygon {
+                let combo = egui::ComboBox::from_id_salt("regular_polygon_sides")
+                    .selected_text(match app.ui.polygon_sides {
+                        3 => "△",
+                        4 => "□",
+                        5 => "⬠",
+                        _ => "⬡",
+                    })
+                    .width(48.0)
+                    .show_ui(ui, |ui| {
+                        for (sides, label) in [
+                            (3, ("△", "Triangolo")),
+                            (4, ("□", "Quadrato")),
+                            (5, ("⬠", "Pentagono")),
+                            (6, ("⬡", "Esagono")),
+                        ] {
+                            ui.selectable_value(&mut app.ui.polygon_sides, sides, label.0)
+                                .on_hover_text(label.1);
+                        }
+                    });
+                combo.response.on_hover_text("Scegli la forma regolare");
             }
 
             ui.separator();
@@ -149,6 +197,15 @@ pub fn show_tools_panel(app: &mut EframeApp, ui: &mut egui::Ui) {
             ui.separator();
             ui.label(egui::RichText::new("Navigazione:").weak());
             ui.label(egui::RichText::new("• Scrollbar o tool Sposta (M): muovi tela/selezione\n• Ctrl+Scroll: zoom\n• Click destro/centrale o Spazio+Drag: Pan").small().weak());
+            if app.ui.settings.show_cursor_coordinates {
+                ui.add_space(6.0);
+                ui.label(egui::RichText::new("Coordinate:").weak());
+                let coords_text = match app.ui.hover_canvas_pos {
+                    Some(pos) => format!("X: {}\nY: {}", pos.x as usize, pos.y as usize),
+                    None => "X: —\nY: —".to_string(),
+                };
+                ui.label(egui::RichText::new(coords_text).monospace().small());
+            }
         });
 }
 
@@ -250,6 +307,10 @@ fn paint_tool_icon(painter: &egui::Painter, rect: egui::Rect, tool: Tool, color:
         Tool::ConnectedLines => icon::LINE_SEGMENTS,
         Tool::Rectangle => icon::RECTANGLE,
         Tool::Circle => icon::CIRCLE,
+        Tool::Polygon => icon::SELECTION_ALL,
+        Tool::Bezier => "∿",
+        Tool::ColorSelect => icon::SELECTION,
+        Tool::CloneStamp => icon::COPY,
         Tool::Text => icon::TEXT_T,
     };
     painter.text(
@@ -262,11 +323,9 @@ fn paint_tool_icon(painter: &egui::Painter, rect: egui::Rect, tool: Tool, color:
 }
 
 pub fn show_palette_panel(app: &mut EframeApp, ui: &mut egui::Ui) {
-    let ctx = ui.ctx().clone();
     egui::Panel::bottom("palette_panel")
         .resizable(false)
         .show(ui, |ui| {
-            let mut zoom_indicator_y = None;
             ui.horizontal(|ui| {
                 let (preview_rect, preview_response) =
                     ui.allocate_exact_size(Vec2::new(42.0, 40.0), Sense::hover());
@@ -354,7 +413,6 @@ pub fn show_palette_panel(app: &mut EframeApp, ui: &mut egui::Ui) {
                     Vec2::new(swatch_size * columns as f32, swatch_size * 2.0),
                     Sense::hover(),
                 );
-                zoom_indicator_y = Some(palette_rect.top() + swatch_size * 1.5);
                 for (i, &color) in palette.iter().take(30).enumerate() {
                     let col = i % columns;
                     let row = i / columns;
@@ -436,28 +494,6 @@ pub fn show_palette_panel(app: &mut EframeApp, ui: &mut egui::Ui) {
                     });
                 });
             });
-
-            if let Some(y) = zoom_indicator_y {
-                egui::Area::new(egui::Id::unique("zoom_indicator"))
-                    .pivot(egui::Align2::RIGHT_CENTER)
-                    .fixed_pos(egui::pos2(ui.max_rect().right() - 8.0, y))
-                    .show(&ctx, |ui| {
-                        egui::Frame::popup(ui.style()).show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                if ui.small_button("−").on_hover_text("Riduci zoom").clicked() {
-                                    app.zoom_by(1.0 / 1.2);
-                                }
-                                ui.label(format!("{:.0}%", app.ui.zoom * 100.0));
-                                if ui.small_button("+").on_hover_text("Aumenta zoom").clicked() {
-                                    app.zoom_by(1.2);
-                                }
-                                if ui.small_button("Reset").clicked() {
-                                    app.reset_view();
-                                }
-                            });
-                        });
-                    });
-            }
         });
 }
 

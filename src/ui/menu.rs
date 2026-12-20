@@ -18,9 +18,10 @@
 use eframe::egui;
 use egui::Vec2;
 
-use super::eframe_app::{Appearance, ColorAdjustmentDialog, EframeApp};
+use super::eframe_app::{ColorAdjustmentDialog, EframeApp};
 use super::phosphor::regular as icon;
-use crate::app::{ColorAdjustment, Command};
+use super::settings::{Appearance, SettingsTab};
+use crate::app::{ColorAdjustment, Command, load_command_for_path, save_command_for_path};
 
 // ============================================================================
 // HELPER PER VOCI DEI MENU
@@ -64,11 +65,11 @@ pub fn show_menu_file(app: &mut EframeApp, ui: &mut egui::Ui, ctx: &egui::Contex
                 .add_filter("Immagine PNG", &["png"])
                 .add_filter("Immagine JPEG", &["jpg", "jpeg"])
                 .add_filter("Immagine BMP", &["bmp"])
-                .add_filter("Immagine JPEG", &["jpg", "jpeg"])
+                .add_filter("Tutti i file", &["*"])
                 .pick_file()
             {
                 if let Some(path_str) = path.to_str() {
-                    app.execute_command(open_command_for_path(path_str.to_owned()));
+                    app.execute_command(load_command_for_path(path_str.to_owned()));
                 }
             }
             ui.close();
@@ -106,36 +107,6 @@ pub fn show_menu_file(app: &mut EframeApp, ui: &mut egui::Ui, ctx: &egui::Contex
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
     });
-}
-
-fn save_command_for_path(path: String) -> Command {
-    let extension = std::path::Path::new(&path)
-        .extension()
-        .and_then(std::ffi::OsStr::to_str)
-        .unwrap_or("");
-    if extension.eq_ignore_ascii_case("ora") {
-        Command::SaveOpenRaster(path)
-    } else if extension.eq_ignore_ascii_case("jpg") || extension.eq_ignore_ascii_case("jpeg") {
-        Command::SaveJpeg(path)
-    } else if extension.eq_ignore_ascii_case("bmp") {
-        Command::SaveBmp(path)
-    } else if extension.eq_ignore_ascii_case("webp") {
-        Command::SaveWebP(path)
-    } else {
-        Command::SavePng(path)
-    }
-}
-
-fn open_command_for_path(path: String) -> Command {
-    if std::path::Path::new(&path)
-        .extension()
-        .and_then(std::ffi::OsStr::to_str)
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("ora"))
-    {
-        Command::LoadOpenRaster(path)
-    } else {
-        Command::LoadPng(path)
-    }
 }
 
 // ============================================================================
@@ -275,6 +246,31 @@ pub fn show_menu_view(app: &mut EframeApp, ui: &mut egui::Ui) {
             app.reset_view();
             ui.close();
         }
+        ui.separator();
+        if ui
+            .checkbox(
+                &mut app.ui.settings.show_pixel_grid,
+                "Griglia pixel (Ctrl+G)",
+            )
+            .on_hover_text(format!(
+                "Mostra la griglia dei pixel quando lo zoom è almeno {:.0}%",
+                app.ui.settings.pixel_grid_min_zoom * 100.0
+            ))
+            .changed()
+        {
+            let _ = app.ui.settings.save();
+            ui.close();
+        }
+        if ui
+            .checkbox(
+                &mut app.ui.settings.show_cursor_coordinates,
+                "Coordinate cursore in barra di stato",
+            )
+            .changed()
+        {
+            let _ = app.ui.settings.save();
+            ui.close();
+        }
     });
 }
 
@@ -365,7 +361,7 @@ pub fn show_menu_settings(app: &mut EframeApp, ui: &mut egui::Ui) {
         ui.menu_button(format!("{} Appearance", icon::MONITOR), |ui| {
             if ui
                 .selectable_label(
-                    app.ui.appearance == Appearance::System,
+                    app.ui.settings.appearance == Appearance::System,
                     format!("{} System", icon::MONITOR),
                 )
                 .on_hover_text(
@@ -373,47 +369,52 @@ pub fn show_menu_settings(app: &mut EframeApp, ui: &mut egui::Ui) {
                 )
                 .clicked()
             {
-                app.ui.appearance = Appearance::System;
+                app.ui.settings.appearance = Appearance::System;
+                let _ = app.ui.settings.save();
             }
             if ui
                 .selectable_label(
-                    app.ui.appearance == Appearance::Dark,
+                    app.ui.settings.appearance == Appearance::Dark,
                     format!("{} Dark", icon::MOON),
                 )
                 .clicked()
             {
-                app.ui.appearance = Appearance::Dark;
+                app.ui.settings.appearance = Appearance::Dark;
+                let _ = app.ui.settings.save();
             }
             if ui
                 .selectable_label(
-                    app.ui.appearance == Appearance::Light,
+                    app.ui.settings.appearance == Appearance::Light,
                     format!("{} Light", icon::SUN),
                 )
                 .clicked()
             {
-                app.ui.appearance = Appearance::Light;
+                app.ui.settings.appearance = Appearance::Light;
+                let _ = app.ui.settings.save();
             }
         });
         ui.separator();
-        if icon_button(ui, icon::KEYBOARD, "Configura scorciatoie...").clicked() {
-            app.show_notice("Not yet implemented: Configura scorciatoie");
-            ui.close();
-        }
-        if icon_button(
-            ui,
-            icon::SLIDERS_HORIZONTAL,
-            "Configura barre degli strumenti...",
-        )
-        .clicked()
-        {
-            app.show_notice("Not yet implemented: Configura barre degli strumenti");
+        if icon_button(ui, icon::GEAR, "Impostazioni...").clicked() {
+            app.ui.settings_tab = SettingsTab::General;
+            app.ui.capturing_shortcut_for = None;
+            app.ui.show_settings_dialog = true;
             ui.close();
         }
     });
 }
 
+const WELCOME_PAGE_URL: &str = "https://github.com/xlaudio/pixel-craft";
+
 pub fn show_menu_help(app: &mut EframeApp, ui: &mut egui::Ui) {
     ui.menu_button(format!("{} Help", icon::INFO), |ui| {
+        if icon_button(ui, icon::MONITOR, "Welcome Page")
+            .on_hover_text(WELCOME_PAGE_URL)
+            .clicked()
+        {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(WELCOME_PAGE_URL));
+            ui.close();
+        }
+        ui.separator();
         if icon_button(ui, icon::INFO, "About PixelCraft").clicked() {
             app.ui.show_about_dialog = true;
             ui.close();

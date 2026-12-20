@@ -10,7 +10,11 @@ mod file_io;
 mod history;
 mod tools;
 
-pub use commands::{ColorAdjustment, Command, CommandEngine};
+pub use commands::{
+    CanvasPoint, CanvasRect, CanvasVector, ColorAdjustment, Command, CommandEngine, CommandResult,
+    DocumentSnapshot, LayerSnapshot, RgbaColor, load_command_for_path, save_command_for_path,
+    snapshot_document,
+};
 pub use export::{ExportFormat, ExportManager, ExportOptions, RenderedImage};
 
 use egui::Color32;
@@ -22,6 +26,11 @@ impl PaintApp {
     /// Execute an application command and return user-facing notices.
     pub fn execute_command(&mut self, command: Command) -> Vec<String> {
         CommandEngine.execute(self, command)
+    }
+
+    /// Execute an application command and return structured outcome metadata.
+    pub fn execute_command_result(&mut self, command: Command) -> CommandResult {
+        CommandEngine.execute_with_result(self, command)
     }
 
     pub fn dimensions(&self) -> (usize, usize) {
@@ -88,6 +97,10 @@ impl PaintApp {
 
     pub fn document_revision(&self) -> u64 {
         self.document_revision
+    }
+
+    pub fn max_history(&self) -> usize {
+        self.max_history
     }
 
     pub fn new_headless() -> Self {

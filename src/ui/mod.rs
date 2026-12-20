@@ -12,8 +12,10 @@ pub mod eframe_app;
 pub mod menu;
 pub mod panels;
 pub mod selection_renderer;
+pub mod settings;
 
-pub use eframe_app::{Appearance, ColorDialogTarget, EframeApp, UiState};
+pub use eframe_app::{ColorDialogTarget, EframeApp, UiState};
+pub use settings::{AppSettings, Appearance, SettingsTab, ShortcutConfig};
 
 use eframe::egui;
 

@@ -5,6 +5,9 @@ use egui::{Color32, Vec2};
 
 use super::eframe_app::{ColorAdjustmentDialog, ColorDialogTarget, EframeApp};
 use super::phosphor::regular as icon;
+use super::settings::{
+    ALL_TOOLS, AppSettings, Appearance, SettingsTab, ShortcutConfig, tool_label,
+};
 use crate::app::{ColorAdjustment, Command};
 use sysinfo::{CpuRefreshKind, MemoryRefreshKind, RefreshKind, System};
 
@@ -583,6 +586,282 @@ pub fn show_about_dialog(app: &mut EframeApp, ctx: &egui::Context) {
         });
 
     app.ui.show_about_dialog = open && !close_requested;
+}
+
+pub fn show_settings_dialog(app: &mut EframeApp, ctx: &egui::Context) {
+    if !app.ui.show_settings_dialog {
+        return;
+    }
+
+    let mut open = app.ui.show_settings_dialog;
+    let mut close_requested = false;
+    let mut changed = false;
+
+    egui::Window::new(format!("{} Impostazioni", icon::GEAR))
+        .id(egui::Id::unique("settings_dialog"))
+        .collapsible(false)
+        .resizable(false)
+        .fixed_size(Vec2::new(520.0, 440.0))
+        .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+        .open(&mut open)
+        .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                if ui
+                    .selectable_label(
+                        app.ui.settings_tab == SettingsTab::General,
+                        format!("{} Generale", icon::SLIDERS_HORIZONTAL),
+                    )
+                    .clicked()
+                {
+                    app.ui.settings_tab = SettingsTab::General;
+                    app.ui.capturing_shortcut_for = None;
+                }
+                if ui
+                    .selectable_label(
+                        app.ui.settings_tab == SettingsTab::Shortcuts,
+                        format!("{} Configura scorciatoie", icon::KEYBOARD),
+                    )
+                    .clicked()
+                {
+                    app.ui.settings_tab = SettingsTab::Shortcuts;
+                }
+            });
+            ui.separator();
+
+            match app.ui.settings_tab {
+                SettingsTab::General => {
+                    egui::ScrollArea::vertical()
+                        .max_height(335.0)
+                        .show(ui, |ui| {
+                            ui.label(egui::RichText::new("Aspetto").strong());
+                            ui.add_space(4.0);
+                            ui.horizontal(|ui| {
+                                for (mode, label) in [
+                                    (Appearance::System, "Sistema"),
+                                    (Appearance::Dark, "Scuro (Dark)"),
+                                    (Appearance::Light, "Chiaro (Light)"),
+                                ] {
+                                    if ui
+                                        .selectable_label(
+                                            app.ui.settings.appearance == mode,
+                                            label,
+                                        )
+                                        .clicked()
+                                    {
+                                        app.ui.settings.appearance = mode;
+                                        changed = true;
+                                    }
+                                }
+                            });
+
+                            ui.add_space(10.0);
+                            ui.separator();
+                            ui.label(egui::RichText::new("Griglia pixel e barra di stato").strong());
+                            ui.add_space(4.0);
+                            if ui
+                                .checkbox(
+                                    &mut app.ui.settings.show_pixel_grid,
+                                    "Mostra griglia pixel ad alto zoom (Ctrl+G)",
+                                )
+                                .changed()
+                            {
+                                changed = true;
+                            }
+                            ui.horizontal(|ui| {
+                                ui.label("Zoom minimo griglia:");
+                                let mut min_zoom_pct =
+                                    (app.ui.settings.pixel_grid_min_zoom * 100.0).round() as u32;
+                                if ui
+                                    .add(
+                                        egui::Slider::new(&mut min_zoom_pct, 200..=1600)
+                                            .step_by(50.0)
+                                            .suffix("%"),
+                                    )
+                                    .changed()
+                                {
+                                    app.ui.settings.pixel_grid_min_zoom = min_zoom_pct as f32 / 100.0;
+                                    changed = true;
+                                }
+                            });
+                            if ui
+                                .checkbox(
+                                    &mut app.ui.settings.show_cursor_coordinates,
+                                    "Mostra coordinate cursore nella barra di stato",
+                                )
+                                .changed()
+                            {
+                                changed = true;
+                            }
+
+                            ui.add_space(10.0);
+                            ui.separator();
+                            ui.label(
+                                egui::RichText::new("Nuova tela predefinita e cronologia").strong(),
+                            );
+                            ui.add_space(4.0);
+                            ui.horizontal(|ui| {
+                                ui.label("Larghezza:");
+                                if ui
+                                    .add(
+                                        egui::DragValue::new(
+                                            &mut app.ui.settings.default_canvas_width,
+                                        )
+                                        .range(1..=8192)
+                                        .suffix(" px"),
+                                    )
+                                    .changed()
+                                {
+                                    changed = true;
+                                }
+                                ui.add_space(12.0);
+                                ui.label("Altezza:");
+                                if ui
+                                    .add(
+                                        egui::DragValue::new(
+                                            &mut app.ui.settings.default_canvas_height,
+                                        )
+                                        .range(1..=8192)
+                                        .suffix(" px"),
+                                    )
+                                    .changed()
+                                {
+                                    changed = true;
+                                }
+                            });
+                            ui.add_space(4.0);
+                            ui.horizontal(|ui| {
+                                ui.label("Limite passi Undo:");
+                                if ui
+                                    .add(
+                                        egui::Slider::new(
+                                            &mut app.ui.settings.max_history,
+                                            1..=200,
+                                        ),
+                                    )
+                                    .changed()
+                                {
+                                    let max_history = app.ui.settings.max_history;
+                                    app.execute_command(Command::SetMaxHistory(max_history));
+                                    changed = true;
+                                }
+                            });
+                            ui.add_space(8.0);
+                            if ui.button("Ripristina impostazioni generali").clicked() {
+                                let shortcuts = app.ui.settings.shortcuts.clone();
+                                app.ui.settings = AppSettings {
+                                    shortcuts,
+                                    ..AppSettings::default()
+                                };
+                                app.execute_command(Command::SetMaxHistory(
+                                    app.ui.settings.max_history,
+                                ));
+                                changed = true;
+                            }
+                        });
+                }
+                SettingsTab::Shortcuts => {
+                    ui.weak(
+                        "Clicca su Modifica e premi un tasto (A–Z, 0–9, F1–F12). Canc rimuove, Esc annulla.",
+                    );
+                    ui.add_space(6.0);
+                    egui::ScrollArea::vertical()
+                        .max_height(290.0)
+                        .show(ui, |ui| {
+                            egui::Grid::new("settings_shortcuts_grid")
+                                .num_columns(4)
+                                .spacing([12.0, 6.0])
+                                .striped(true)
+                                .show(ui, |ui| {
+                                    for &tool in ALL_TOOLS {
+                                        let is_capturing =
+                                            app.ui.capturing_shortcut_for == Some(tool);
+                                        let current_key =
+                                            app.ui.settings.shortcuts.key_name_for_tool(tool);
+                                        ui.label(tool_label(tool));
+                                        let badge = if current_key.is_empty() {
+                                            "—"
+                                        } else {
+                                            current_key
+                                        };
+                                        ui.monospace(badge);
+                                        let btn_label = if is_capturing {
+                                            "Premi un tasto..."
+                                        } else {
+                                            "Modifica"
+                                        };
+                                        if ui.selectable_label(is_capturing, btn_label).clicked() {
+                                            app.ui.capturing_shortcut_for = if is_capturing {
+                                                None
+                                            } else {
+                                                Some(tool)
+                                            };
+                                        }
+                                        if ui
+                                            .add_enabled(
+                                                !current_key.is_empty(),
+                                                egui::Button::new("Rimuovi").small(),
+                                            )
+                                            .clicked()
+                                        {
+                                            app.ui
+                                                .settings
+                                                .shortcuts
+                                                .set_tool_shortcut(tool, None);
+                                            app.ui.capturing_shortcut_for = None;
+                                            changed = true;
+                                        }
+                                        ui.end_row();
+                                    }
+                                });
+
+                            ui.add_space(10.0);
+                            ui.separator();
+                            ui.label(egui::RichText::new("Scorciatoie fisse").strong());
+                            ui.add_space(4.0);
+                            egui::Grid::new("fixed_shortcuts_grid")
+                                .num_columns(2)
+                                .spacing([18.0, 4.0])
+                                .show(ui, |ui| {
+                                    for (keys, desc) in [
+                                        ("Ctrl+Z / Ctrl+Shift+Z", "Undo / Redo"),
+                                        ("Ctrl+C / Ctrl+X / Ctrl+V", "Copia / Taglia / Incolla"),
+                                        ("Ctrl+A / Ctrl+Shift+A", "Seleziona tutto / Deseleziona"),
+                                        ("Canc", "Elimina selezione"),
+                                        ("Ctrl+S", "Salva"),
+                                        ("Ctrl+0", "Zoom 100% / Centra vista"),
+                                        ("Ctrl+G", "Attiva/disattiva griglia pixel"),
+                                    ] {
+                                        ui.monospace(keys);
+                                        ui.label(desc);
+                                        ui.end_row();
+                                    }
+                                });
+                        });
+
+                    ui.add_space(4.0);
+                    if ui.button("Ripristina scorciatoie predefinite").clicked() {
+                        app.ui.settings.shortcuts = ShortcutConfig::default();
+                        app.ui.capturing_shortcut_for = None;
+                        changed = true;
+                    }
+                }
+            }
+
+            ui.add_space(8.0);
+            ui.separator();
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                close_requested = ui.add_sized([96.0, 32.0], egui::Button::new("Chiudi")).clicked();
+            });
+        });
+
+    if changed {
+        let _ = app.ui.settings.save();
+    }
+
+    if !open || close_requested {
+        app.ui.show_settings_dialog = false;
+        app.ui.capturing_shortcut_for = None;
+    }
 }
 
 fn collect_system_configuration() -> Vec<(String, String)> {

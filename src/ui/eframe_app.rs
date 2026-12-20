@@ -6,17 +6,13 @@ use eframe::egui;
 use egui::{Color32, Key, Stroke, TextureHandle, TextureOptions, Vec2};
 
 use crate::{
-    app::Command,
+    app::{Command, save_command_for_path},
     model::{PaintApp, Tool},
 };
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum Appearance {
-    #[default]
-    System,
-    Dark,
-    Light,
-}
+use super::settings::{
+    AppSettings, Appearance, SettingsTab, first_pressed_assignable_key, format_single_key,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ColorDialogTarget {
@@ -34,10 +30,11 @@ pub enum ColorAdjustmentDialog {
 #[derive(Default)]
 pub struct UiState {
     pub status_message: Option<(String, std::time::Instant)>,
-    pub appearance: Appearance,
+    pub settings: AppSettings,
     pub applied_dark_theme: bool,
     pub zoom: f32,
     pub pan: Vec2,
+    pub hover_canvas_pos: Option<egui::Pos2>,
     pub canvas_texture: Option<TextureHandle>,
     pub textured_document_revision: Option<u64>,
     pub layer_thumbnail_textures: Vec<TextureHandle>,
@@ -47,6 +44,8 @@ pub struct UiState {
     pub last_canvas_pos: Option<egui::Pos2>,
     pub current_canvas_pos: Option<egui::Pos2>,
     pub connected_line_points: Vec<egui::Pos2>,
+    pub clone_source: Option<egui::Pos2>,
+    pub polygon_sides: usize,
     pub text_content: String,
     pub text_editing: bool,
     pub text_edit_layer: Option<usize>,
@@ -72,6 +71,9 @@ pub struct UiState {
     pub show_print_dialog: bool,
     pub print_output_path: String,
     pub show_about_dialog: bool,
+    pub show_settings_dialog: bool,
+    pub settings_tab: SettingsTab,
+    pub capturing_shortcut_for: Option<Tool>,
     pub about_system_info: Option<Vec<(String, String)>>,
     pub color_adjustment_dialog: Option<ColorAdjustmentDialog>,
     pub threshold_value: u8,
@@ -85,10 +87,11 @@ pub struct UiState {
 impl UiState {
     fn for_document(width: usize, height: usize) -> Self {
         let mut state = Self {
-            appearance: Appearance::System,
+            settings: AppSettings::default(),
             zoom: 1.0,
             text_font_size: 20.0,
             text_font_family: "DejaVu Sans".to_string(),
+            polygon_sides: 3,
             new_image_width: width,
             new_image_height: height,
             resize_image_width: width,
@@ -143,10 +146,23 @@ impl EframeApp {
     }
 
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        let document = PaintApp::new_headless();
+        let settings = AppSettings::load_or_default();
+        let mut document = PaintApp::new_headless();
+        document.execute_command(Command::SetMaxHistory(settings.max_history));
+        if settings.default_canvas_width != document.width
+            || settings.default_canvas_height != document.height
+        {
+            document.execute_command(Command::NewCanvas {
+                width: settings.default_canvas_width,
+                height: settings.default_canvas_height,
+            });
+            document.undo_stack.clear();
+            document.redo_stack.clear();
+        }
         let mut app = Self::from_document(document);
+        app.ui.settings = settings;
         super::setup_icon_fonts(&cc.egui_ctx);
-        let theme = resolve_appearance(app.ui.appearance, cc.egui_ctx.system_theme());
+        let theme = resolve_appearance(app.ui.settings.appearance, cc.egui_ctx.system_theme());
         cc.egui_ctx.set_style_of(theme, style_for_theme(theme));
         cc.egui_ctx.set_theme(theme);
         app.ui.applied_dark_theme = theme == egui::Theme::Dark;
@@ -169,7 +185,11 @@ impl EframeApp {
         }
         let reset_view_after = matches!(
             command,
-            Command::NewCanvas { .. } | Command::LoadPng(_) | Command::PasteInNewWindow
+            Command::NewCanvas { .. }
+                | Command::LoadPng(_)
+                | Command::LoadOpenRaster(_)
+                | Command::LoadFile(_)
+                | Command::PasteInNewWindow
         );
         let revision_before = self.document.document_revision;
         let track_recent = matches!(
@@ -196,7 +216,7 @@ impl EframeApp {
     }
 
     pub fn apply_appearance(&mut self, ctx: &egui::Context, system_theme: Option<egui::Theme>) {
-        let theme = resolve_appearance(self.ui.appearance, system_theme);
+        let theme = resolve_appearance(self.ui.settings.appearance, system_theme);
         let is_dark = theme == egui::Theme::Dark;
         if self.ui.applied_dark_theme != is_dark {
             ctx.set_style_of(theme, style_for_theme(theme));
@@ -241,7 +261,32 @@ impl eframe::App for EframeApp {
         self.apply_appearance(&ctx, ctx.system_theme());
 
         ctx.input(|i| {
-            let text_editing = self.ui.text_editing;
+            if let Some(target_tool) = self.ui.capturing_shortcut_for {
+                if self.ui.show_settings_dialog {
+                    if i.key_pressed(Key::Escape) {
+                        self.ui.capturing_shortcut_for = None;
+                    } else if i.key_pressed(Key::Backspace) || i.key_pressed(Key::Delete) {
+                        self.ui
+                            .settings
+                            .shortcuts
+                            .set_tool_shortcut(target_tool, None);
+                        let _ = self.ui.settings.save();
+                        self.ui.capturing_shortcut_for = None;
+                    } else if let Some(key) = first_pressed_assignable_key(i) {
+                        let name = format_single_key(key);
+                        self.ui
+                            .settings
+                            .shortcuts
+                            .set_tool_shortcut(target_tool, Some(&name));
+                        let _ = self.ui.settings.save();
+                        self.ui.capturing_shortcut_for = None;
+                    }
+                    return;
+                }
+                self.ui.capturing_shortcut_for = None;
+            }
+
+            let text_editing = self.ui.text_editing || self.ui.show_settings_dialog;
             if !text_editing && i.modifiers.command && i.key_pressed(Key::Z) && !i.modifiers.shift {
                 self.ui.connected_line_points.clear();
                 self.execute_command(Command::Undo);
@@ -290,50 +335,25 @@ impl eframe::App for EframeApp {
             if !text_editing && i.key_pressed(Key::Delete) && self.has_selection() {
                 self.execute_command(Command::DeleteSelection);
             }
-            if i.modifiers.command && i.key_pressed(Key::S) {
+            if !text_editing && i.modifiers.command && i.key_pressed(Key::S) {
                 let path = self
                     .current_filepath
                     .clone()
                     .unwrap_or_else(|| "output.png".to_string());
-                let extension = std::path::Path::new(&path)
-                    .extension()
-                    .and_then(std::ffi::OsStr::to_str)
-                    .unwrap_or("");
-                let command = if extension.eq_ignore_ascii_case("ora") {
-                    Command::SaveOpenRaster(path)
-                } else if extension.eq_ignore_ascii_case("jpg")
-                    || extension.eq_ignore_ascii_case("jpeg")
-                {
-                    Command::SaveJpeg(path)
-                } else if extension.eq_ignore_ascii_case("bmp") {
-                    Command::SaveBmp(path)
-                } else if extension.eq_ignore_ascii_case("webp") {
-                    Command::SaveWebP(path)
-                } else {
-                    Command::SavePng(path)
-                };
-                self.execute_command(command);
+                self.execute_command(save_command_for_path(path));
             }
-            if i.modifiers.command && i.key_pressed(Key::Num0) {
+            if !text_editing && i.modifiers.command && i.key_pressed(Key::Num0) {
                 self.reset_view();
             }
-            // While the text editor owns the keyboard, letters such as T/S/C
-            // must remain text and must not activate the global tool shortcuts.
-            if !self.ui.text_editing && !i.modifiers.command {
-                for (key, tool) in [
-                    (Key::S, Tool::Select),
-                    (Key::M, Tool::Move),
-                    (Key::B, Tool::Brush),
-                    (Key::A, Tool::Spray),
-                    (Key::E, Tool::Eraser),
-                    (Key::I, Tool::Pipette),
-                    (Key::G, Tool::Bucket),
-                    (Key::L, Tool::Line),
-                    (Key::P, Tool::ConnectedLines),
-                    (Key::R, Tool::Rectangle),
-                    (Key::C, Tool::Circle),
-                    (Key::T, Tool::Text),
-                ] {
+            if !text_editing && i.modifiers.command && i.key_pressed(Key::G) {
+                self.ui.settings.show_pixel_grid = !self.ui.settings.show_pixel_grid;
+                let _ = self.ui.settings.save();
+            }
+            // While the text editor or settings dialog owns the keyboard,
+            // single-key tool shortcuts must not trigger.
+            if !text_editing && !i.modifiers.command && !i.modifiers.alt {
+                let bindings = self.ui.settings.shortcuts.tool_bindings();
+                for (key, tool) in bindings {
                     if i.key_pressed(key) {
                         self.execute_command(Command::SetTool(tool));
                     }
@@ -367,6 +387,22 @@ impl eframe::App for EframeApp {
                 {
                     self.execute_command(Command::Redo);
                 }
+                ui.separator();
+                if ui.small_button("−").on_hover_text("Riduci zoom").clicked() {
+                    self.zoom_by(1.0 / 1.2);
+                }
+                ui.add_sized(
+                    [48.0, 20.0],
+                    egui::Label::new(
+                        egui::RichText::new(format!("{:.0}%", self.ui.zoom * 100.0)).monospace(),
+                    ),
+                );
+                if ui.small_button("+").on_hover_text("Aumenta zoom").clicked() {
+                    self.zoom_by(1.2);
+                }
+                if ui.small_button("Reset").on_hover_text("Ripristina zoom e posizione").clicked() {
+                    self.reset_view();
+                }
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(format!("Tela: {}x{} px", self.width, self.height));
@@ -388,6 +424,7 @@ impl eframe::App for EframeApp {
         super::dialogs::show_document_dialogs(self, &ctx);
         super::dialogs::show_color_dialog(self, &ctx);
         super::dialogs::show_color_adjustment_dialog(self, &ctx);
+        super::dialogs::show_settings_dialog(self, &ctx);
         super::dialogs::show_about_dialog(self, &ctx);
     }
 }

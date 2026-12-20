@@ -194,6 +194,18 @@ pub fn show_canvas(app: &mut EframeApp, parent_ui: &mut egui::Ui) {
             Color32::WHITE,
         );
 
+        // Griglia pixel (visibile quando attiva e zoom >= soglia configurata)
+        if app.ui.settings.show_pixel_grid && app.ui.zoom >= app.ui.settings.pixel_grid_min_zoom {
+            paint_pixel_grid(
+                &painter,
+                canvas_screen_rect,
+                response.rect,
+                app.width,
+                app.height,
+                app.ui.zoom,
+            );
+        }
+
         // Contorno tela
         painter.rect_stroke(
             canvas_screen_rect,
@@ -218,6 +230,23 @@ pub fn show_canvas(app: &mut EframeApp, parent_ui: &mut egui::Ui) {
             )
         };
 
+        app.ui.hover_canvas_pos = response
+            .hover_pos()
+            .filter(|pos| canvas_screen_rect.contains(*pos))
+            .map(|pos| {
+                let c_pos = screen_to_canvas(pos);
+                Pos2::new(
+                    c_pos
+                        .x
+                        .floor()
+                        .clamp(0.0, app.width.saturating_sub(1) as f32),
+                    c_pos
+                        .y
+                        .floor()
+                        .clamp(0.0, app.height.saturating_sub(1) as f32),
+                )
+            });
+
         // 5. Interazione di Disegno
         if !is_panning {
             let pointer_pos_opt = response.interact_pointer_pos();
@@ -226,8 +255,10 @@ pub fn show_canvas(app: &mut EframeApp, parent_ui: &mut egui::Ui) {
                 || response.clicked_by(egui::PointerButton::Primary);
             let bucket_background_clicked = app.current_tool == Tool::Bucket
                 && response.clicked_by(egui::PointerButton::Secondary);
+            let clone_source_clicked = app.current_tool == Tool::CloneStamp
+                && response.clicked_by(egui::PointerButton::Secondary);
 
-            if primary_started || bucket_background_clicked {
+            if primary_started || bucket_background_clicked || clone_source_clicked {
                 if let Some(pointer_pos) = pointer_pos_opt {
                     if canvas_screen_rect.contains(pointer_pos) {
                         let c_pos = screen_to_canvas(pointer_pos);
@@ -253,6 +284,23 @@ pub fn show_canvas(app: &mut EframeApp, parent_ui: &mut egui::Ui) {
                             }
                             Tool::Pipette => {
                                 app.execute_command(Command::PickColor(c_pos.into()));
+                            }
+                            Tool::ColorSelect => {
+                                app.execute_command(Command::SelectByColor(c_pos.into()));
+                            }
+                            Tool::CloneStamp => {
+                                if response.clicked_by(egui::PointerButton::Secondary) {
+                                    app.ui.clone_source = Some(c_pos);
+                                } else if let Some(source) = app.ui.clone_source {
+                                    app.execute_command(Command::PushUndoSnapshot);
+                                    app.ui.is_drawing = true;
+                                    app.ui.drag_start_canvas = Some(c_pos);
+                                    app.ui.current_canvas_pos = Some(c_pos);
+                                    app.execute_command(Command::CloneStamp {
+                                        source: source.into(),
+                                        target: c_pos.into(),
+                                    });
+                                }
                             }
                             Tool::Bucket => {
                                 app.execute_command(Command::PushUndoSnapshot);
@@ -309,7 +357,17 @@ pub fn show_canvas(app: &mut EframeApp, parent_ui: &mut egui::Ui) {
                                     }
                                 }
                             }
-                            Tool::Line | Tool::Rectangle | Tool::Circle => {
+                            Tool::Bezier => {
+                                if response.clicked_by(egui::PointerButton::Primary) {
+                                    app.ui.connected_line_points.push(c_pos);
+                                    if app.ui.connected_line_points.len() == 4 {
+                                        let points = std::mem::take(&mut app.ui.connected_line_points);
+                                        app.execute_command(Command::PushUndoSnapshot);
+                                        app.draw_bezier(&points);
+                                    }
+                                }
+                            }
+                            Tool::Line | Tool::Rectangle | Tool::Circle | Tool::Polygon => {
                                 app.execute_command(Command::PushUndoSnapshot);
                                 app.ui.is_drawing = true;
                                 app.ui.drag_start_canvas = Some(c_pos);
@@ -343,6 +401,17 @@ pub fn show_canvas(app: &mut EframeApp, parent_ui: &mut egui::Ui) {
                             }
                             app.ui.last_canvas_pos = Some(c_pos);
                         }
+                        Tool::CloneStamp => {
+                            if let (Some(source), Some(start)) =
+                                (app.ui.clone_source, app.ui.drag_start_canvas)
+                            {
+                                app.execute_command(Command::CloneStamp {
+                                    source: (source + (c_pos - start)).into(),
+                                    target: c_pos.into(),
+                                });
+                            }
+                            app.ui.current_canvas_pos = Some(c_pos);
+                        }
                         Tool::Move => {
                             app.ui.current_canvas_pos = Some(c_pos);
                         }
@@ -352,7 +421,8 @@ pub fn show_canvas(app: &mut EframeApp, parent_ui: &mut egui::Ui) {
                         | Tool::Line
                         | Tool::ConnectedLines
                         | Tool::Rectangle
-                        | Tool::Circle => {
+                        | Tool::Circle
+                        | Tool::Polygon => {
                             app.ui.current_canvas_pos = Some(c_pos);
                             if matches!(
                                 app.current_tool,
@@ -405,6 +475,10 @@ pub fn show_canvas(app: &mut EframeApp, parent_ui: &mut egui::Ui) {
                             to: p1.into(),
                         });
                     }
+                    (Tool::Polygon, Some(center), Some(vertex)) => {
+                        let sides = app.ui.polygon_sides;
+                        app.draw_regular_polygon(center, vertex, sides);
+                    }
                     _ => {}
                 }
                 app.ui.is_drawing = false;
@@ -414,7 +488,9 @@ pub fn show_canvas(app: &mut EframeApp, parent_ui: &mut egui::Ui) {
             }
         }
 
-        if app.current_tool == Tool::ConnectedLines && !app.ui.connected_line_points.is_empty() {
+        if matches!(app.current_tool, Tool::ConnectedLines | Tool::Bezier)
+            && !app.ui.connected_line_points.is_empty()
+        {
             let points = &app.ui.connected_line_points;
             for pair in points.windows(2) {
                 painter.line_segment(
@@ -496,6 +572,35 @@ pub fn show_canvas(app: &mut EframeApp, parent_ui: &mut egui::Ui) {
                                 Stroke::new(preview_stroke_width, preview_color),
                             ));
                         } else {
+                            painter.add(egui::Shape::closed_line(
+                                points,
+                                Stroke::new(preview_stroke_width, preview_color),
+                            ));
+                        }
+                    }
+                    Tool::Polygon => {
+                        let center = c0;
+                        let radius = (c1 - c0).length();
+                        let sides = app.ui.polygon_sides.clamp(3, 6);
+                        if radius > 0.5 {
+                            let start_angle = (c1.y - c0.y).atan2(c1.x - c0.x);
+                            let points = (0..sides)
+                                .map(|index| {
+                                    let angle = start_angle
+                                        + index as f32 * std::f32::consts::TAU / sides as f32;
+                                    canvas_to_screen(Pos2::new(
+                                        center.x + angle.cos() * radius,
+                                        center.y + angle.sin() * radius,
+                                    ))
+                                })
+                                .collect::<Vec<_>>();
+                            if app.fill_shapes {
+                                painter.add(egui::Shape::convex_polygon(
+                                    points.clone(),
+                                    preview_fill_color,
+                                    Stroke::NONE,
+                                ));
+                            }
                             painter.add(egui::Shape::closed_line(
                                 points,
                                 Stroke::new(preview_stroke_width, preview_color),
@@ -644,6 +749,53 @@ fn paint_dashed_rect(painter: &egui::Painter, rect: Rect, stroke: Stroke) {
     draw_dashed_line(rect.right_top(), rect.right_bottom());
     draw_dashed_line(rect.right_bottom(), rect.left_bottom());
     draw_dashed_line(rect.left_bottom(), rect.left_top());
+}
+
+fn paint_pixel_grid(
+    painter: &egui::Painter,
+    canvas_screen_rect: Rect,
+    viewport_rect: Rect,
+    width: usize,
+    height: usize,
+    zoom: f32,
+) {
+    let visible = canvas_screen_rect.intersect(viewport_rect);
+    if !visible.is_positive() || width == 0 || height == 0 || zoom <= 1.0 {
+        return;
+    }
+
+    let stroke = Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(128, 128, 128, 80));
+    let start_x =
+        (((visible.left() - canvas_screen_rect.left()) / zoom).floor() as isize).max(1) as usize;
+    let end_x = (((visible.right() - canvas_screen_rect.left()) / zoom).ceil() as isize)
+        .min(width.saturating_sub(1) as isize)
+        .max(0) as usize;
+    for x in start_x..=end_x {
+        let sx = canvas_screen_rect.left() + x as f32 * zoom;
+        painter.line_segment(
+            [
+                Pos2::new(sx, visible.top()),
+                Pos2::new(sx, visible.bottom()),
+            ],
+            stroke,
+        );
+    }
+
+    let start_y =
+        (((visible.top() - canvas_screen_rect.top()) / zoom).floor() as isize).max(1) as usize;
+    let end_y = (((visible.bottom() - canvas_screen_rect.top()) / zoom).ceil() as isize)
+        .min(height.saturating_sub(1) as isize)
+        .max(0) as usize;
+    for y in start_y..=end_y {
+        let sy = canvas_screen_rect.top() + y as f32 * zoom;
+        painter.line_segment(
+            [
+                Pos2::new(visible.left(), sy),
+                Pos2::new(visible.right(), sy),
+            ],
+            stroke,
+        );
+    }
 }
 
 fn paint_scrollbar(

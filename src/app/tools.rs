@@ -261,6 +261,119 @@ impl PaintApp {
         }
     }
 
+    pub fn select_by_color(&mut self, x: i32, y: i32) {
+        if self.layers.is_empty() || x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 {
+            return;
+        }
+        let layer = &self.layers[self.active_layer_idx];
+        let target = layer.pixels[y as usize * self.width + x as usize];
+        let pixels = layer.pixels.iter().map(|pixel| *pixel == target).collect::<Vec<_>>();
+        let selection = SelectionRegion::PixelMask { width: self.width, height: self.height, pixels };
+        self.push_undo_snapshot();
+        self.selection = Some(selection);
+        self.mark_document_changed();
+    }
+
+    pub fn clone_stamp(&mut self, source: Pos2, target: Pos2) {
+        if self.layers.is_empty() {
+            return;
+        }
+        let radius = (self.brush_size / 2.0).max(0.5).ceil() as i32;
+        let dx = target.x.round() as i32 - source.x.round() as i32;
+        let dy = target.y.round() as i32 - source.y.round() as i32;
+        let snapshot = self.layers[self.active_layer_idx].pixels.clone();
+        let layer = &mut self.layers[self.active_layer_idx];
+        for oy in -radius..=radius {
+            for ox in -radius..=radius {
+                if ox * ox + oy * oy > radius * radius {
+                    continue;
+                }
+                let tx = target.x.round() as i32 + ox;
+                let ty = target.y.round() as i32 + oy;
+                let sx = tx - dx;
+                let sy = ty - dy;
+                if tx >= 0 && ty >= 0 && sx >= 0 && sy >= 0
+                    && tx < self.width as i32 && ty < self.height as i32
+                    && sx < self.width as i32 && sy < self.height as i32
+                {
+                    let target_index = ty as usize * self.width + tx as usize;
+                    let source_index = sy as usize * self.width + sx as usize;
+                    layer.pixels[target_index] = snapshot[source_index];
+                }
+            }
+        }
+        self.mark_document_changed();
+    }
+
+    pub fn draw_polygon(&mut self, points: &[Pos2]) {
+        if points.len() < 3 {
+            return;
+        }
+        if self.fill_shapes {
+            let region = SelectionRegion::Polygon(points.to_vec());
+            let min = region.bounds().min;
+            let max = region.bounds().max;
+            let x_start = (min.x.floor() as i32).clamp(0, self.width as i32 - 1);
+            let x_end = (max.x.ceil() as i32).clamp(0, self.width as i32 - 1);
+            let y_start = (min.y.floor() as i32).clamp(0, self.height as i32 - 1);
+            let y_end = (max.y.ceil() as i32).clamp(0, self.height as i32 - 1);
+            let fill_color = self.background_color;
+            let layer = &mut self.layers[self.active_layer_idx];
+            for py in y_start..=y_end {
+                for px in x_start..=x_end {
+                    if region.contains_pixel(px as usize, py as usize) {
+                        layer.pixels[py as usize * self.width + px as usize] = fill_color;
+                    }
+                }
+            }
+        }
+        for pair in points.windows(2) {
+            self.draw_continuous_line(pair[0], pair[1]);
+        }
+        self.draw_continuous_line(*points.last().unwrap(), points[0]);
+    }
+
+    pub fn draw_regular_polygon(&mut self, center: Pos2, vertex: Pos2, sides: usize) {
+        let sides = sides.clamp(3, 6);
+        let radius = (vertex - center).length();
+        if radius < 0.5 {
+            self.draw_point_on_active(center.x, center.y);
+            return;
+        }
+        let start_angle = (vertex.y - center.y).atan2(vertex.x - center.x);
+        let points = (0..sides)
+            .map(|index| {
+                let angle = start_angle + index as f32 * std::f32::consts::TAU / sides as f32;
+                Pos2::new(center.x + angle.cos() * radius, center.y + angle.sin() * radius)
+            })
+            .collect::<Vec<_>>();
+        self.draw_polygon(&points);
+    }
+
+    pub fn draw_bezier(&mut self, points: &[Pos2]) {
+        if points.len() != 4 {
+            return;
+        }
+        let steps = 120;
+        let mut previous = points[0];
+        for step in 1..=steps {
+            let t = step as f32 / steps as f32;
+            let u = 1.0 - t;
+            let current = Pos2::new(
+                u * u * u * points[0].x
+                    + 3.0 * u * u * t * points[1].x
+                    + 3.0 * u * t * t * points[2].x
+                    + t * t * t * points[3].x,
+                u * u * u * points[0].y
+                    + 3.0 * u * u * t * points[1].y
+                    + 3.0 * u * t * t * points[2].y
+                    + t * t * t * points[3].y,
+            );
+            self.draw_continuous_line(previous, current);
+            previous = current;
+        }
+    }
+
     pub fn bake_shape(&mut self, p0: Pos2, p1: Pos2) {
         if self.layers.is_empty() {
             return;
